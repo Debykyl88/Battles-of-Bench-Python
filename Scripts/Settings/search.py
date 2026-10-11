@@ -1,7 +1,7 @@
 import difflib
 import re
 
-from Scripts.Settings.schema import SETTINGS_PAGES, CATEGORY_NAMES
+from Scripts.Settings.schema import SETTINGS_PAGES, CATEGORY_NAMES, SOUND_CATEGORY
 
 # names aren't always what you remember, so try these too
 SEARCH_TERMS = {
@@ -90,7 +90,7 @@ def find_settings(query):
 
     for category, page in enumerate(SETTINGS_PAGES):
         items = list(page)
-        if category == 2:
+        if category == SOUND_CATEGORY - 1:
             items.append({
                 'name': 'Test audio', 'attr': 'test_audio', 'type': 'action',
                 'description': 'Play the configured audio test sound.',

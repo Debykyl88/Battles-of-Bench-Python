@@ -1,1 +1,1 @@
-wand;;03;;Magic Wand Pro Max;;6;;130;;75;;Strength;;5;;a;;0.040;;No ability.;;0;;0
+axe;;0d;;Test Axe;;22;;170;;68.3;;Defence;;5;;3;;0.045;;No ability.;;0;;0

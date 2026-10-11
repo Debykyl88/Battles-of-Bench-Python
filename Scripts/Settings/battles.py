@@ -8,7 +8,7 @@ SETTINGS = [
         "max": 3,
         "step": 1,
         "default": 1,
-        "description": "Choose how hard you want your enemies to be. (Easy - Hard changes stats, Extreme adds new AI.)",
+        "description": "Easy gives you a break. Normal plays fair. Hard hits harder. Extreme takes no prisoners.",
         "accepted": ['Easy', 'Normal', 'Hard', 'Extreme'],
     },
     {
@@ -70,5 +70,14 @@ SETTINGS = [
         "default": 2,
         "description": "How big of a party do you want to throw after a victory?",
         "accepted": ['Minimal', 'Small', 'Regular', 'Extreme'],
+    },
+    {
+        "name": "Display enemy health as...",
+        "attr": "battle_health_display",
+        "type": "choice",
+        "choices": ['Number', 'Bar', 'Both number and bar'],
+        "default": "Both number and bar",
+        "description": "Choose how enemy health is shown during battles.",
+        "accepted": ['Number', 'Bar', 'Both number and bar'],
     },
 ]

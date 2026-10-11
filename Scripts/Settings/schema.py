@@ -11,32 +11,41 @@ from Scripts.Settings.save_data import SETTINGS as SAVE_SETTINGS
 from Scripts.Settings.developer import SETTINGS as DEVELOPER_SETTINGS
 
 
-SETTINGS_PAGES = [
-    BATTLE_SETTINGS,
-    APPEARANCE_SETTINGS,
-    SOUND_SETTINGS,
-    KEYBIND_SETTINGS,
-    ACCESSIBILITY_SETTINGS,
-    INVENTORY_SETTINGS,
-    CONTROL_SETTINGS,
-    SAVE_SETTINGS,
-    DEVELOPER_SETTINGS,
-]
+# Keep the same option definitions and saved attributes, grouped by purpose.
+# Key bindings follow choice controls; actions always finish a page.
+SETTING_TYPE_ORDER = {"slider": 0, "bool": 1, "choice": 2, "keybind": 3, "action": 4}
 
-CATEGORY_NAMES = ["Battles", "Look & feel", "Sound & music", "Key binds",
-                  "Accessibility", "Inventory", "Controls", "Save & data", "Developer"]
-CATEGORY_ICONS = ["◆", "◐", "◇", "⬙", "∴", "▦", "⌘", "▣", "⚒"]
-
+CATEGORY_NAMES = ["Battles", "Controls", "Look & feel", "Sound & music",
+                  "Accessibility", "Inventory", "Save & data"]
+CATEGORY_ICONS = ["◆", "⌘", "◐", "◇", "∴", "▦", "▣"]
 CATEGORY_DESCRIPTIONS = [
-    "Change how battles play out, and what information is shown.",
+    "Choose how battles play out, and what you see during them.",
+    "Make the keys, mouse and confirmations work your way.",
     "Change animations, text effects, and number formatting.",
-    "Change how sound and music are played, and their volume.",
-    "Change what keys do what both in menus and battles.",
+    "Turn it up, turn it down, or enjoy the silence.",
     "Make the game easier to read and use.",
-    "Edit your preferred item sorting, upgrade, and comparison preferences.",
-    "Choose how you navigate menus.",
-    "Keep previous saves for recovery.",
-    "Enable optional cheats and developer shortcuts.",
+    "Keep your bag sorted just the way you like it.",
+    "Keep a spare save, or give your settings a fresh start.",
+]
+CATEGORY_SOUNDS = ["setting_battles", "setting_keybinds", "settings_graphics",
+                   "settings_music", "setting_accessibility", "switch", "switch"]
+
+# Screen indices are one-based; search result indices are zero-based.
+BATTLE_CATEGORY = CATEGORY_NAMES.index("Battles") + 1
+CONTROLS_CATEGORY = CATEGORY_NAMES.index("Controls") + 1
+SOUND_CATEGORY = CATEGORY_NAMES.index("Sound & music") + 1
+
+SETTINGS_PAGES = [
+    sorted(page, key=lambda item: SETTING_TYPE_ORDER[item["type"]])
+    for page in (
+        BATTLE_SETTINGS,
+        CONTROL_SETTINGS + KEYBIND_SETTINGS + DEVELOPER_SETTINGS,
+        APPEARANCE_SETTINGS,
+        SOUND_SETTINGS,
+        ACCESSIBILITY_SETTINGS,
+        INVENTORY_SETTINGS,
+        SAVE_SETTINGS,
+    )
 ]
 
 SETTINGS_BY_ATTR = {

@@ -83,37 +83,41 @@ FUNCTIONS = {
 }
 
 
-def load_fragment_namespace():
-    source = Path(__file__).parents[2] / "main.py"
-    tree = ast.parse(source.read_text(encoding="utf-8"))
-    selected = []
-    for node in tree.body:
-        if isinstance(node, ast.Assign):
-            names = {
-                target.id
-                for target in node.targets
-                if isinstance(target, ast.Name)
-            }
-            if names & CONSTANTS:
-                selected.append(node)
-        elif isinstance(node, ast.ClassDef) and node.name == "FragmentData":
-            selected.append(node)
-        elif isinstance(node, ast.FunctionDef) and node.name in FUNCTIONS:
-            selected.append(node)
+def gameplay_source():
+    """Inspect the extracted implementations, retaining the existing UI assertions."""
+    root = Path(__file__).parents[2]
+    packages = ("Screens", "Tools", "Settings")
+    return (root / "Scripts/functions.py").read_text(encoding="utf-8") + "\n\n" + "\n\n".join(
+        path.read_text(encoding="utf-8")
+        for package in packages
+        for path in sorted((root / "Scripts" / package).glob("*.py"))
+    )
 
-    namespace = {
-        "os": os,
-        "random": random,
-        "re": re,
-        "shutil": shutil,
-        "Path": Path,
-        "xlyellow": "",
-        "bold": "",
-        "reset": "",
-    }
-    module = ast.Module(body=selected, type_ignores=[])
-    exec(compile(module, str(source), "exec"), namespace)
-    return namespace
+
+def called_name(node):
+    if isinstance(node, ast.Name):
+        return node.id
+    if isinstance(node, ast.Attribute):
+        return node.attr
+    return None
+
+
+def load_fragment_namespace():
+    # Exercise the real imported modules. The old AST loader skipped decorators
+    # and dependencies, causing a NameError before any fragment test could run.
+    from Scripts import functions as api
+
+    class Namespace:
+        def __getitem__(self, name):
+            try:
+                return getattr(api, name)
+            except AttributeError:
+                raise KeyError(name) from None
+
+        def __setitem__(self, name, value):
+            setattr(api, name, value)
+
+    return Namespace()
 
 
 class FragmentSystemTests(unittest.TestCase):
@@ -129,6 +133,7 @@ class FragmentSystemTests(unittest.TestCase):
             for slot in self.ns["FRAGMENT_SLOTS"]
         }
         self.ns["player"] = SimpleNamespace(level=100, money=0, dust=10_000)
+        self.ns["setting"] = SimpleNamespace(simplify_tutorials=False, backup_count=0)
 
     def test_generation_serialization_and_fixed_unique_substats(self):
         create_fragment = self.ns["create_fragment"]
@@ -194,18 +199,18 @@ class FragmentSystemTests(unittest.TestCase):
 
     def test_upgrade_rolls_substats_only_inside_validated_transaction(self):
         source_path = Path(__file__).parents[2] / "main.py"
-        tree = ast.parse(source_path.read_text(encoding="utf-8"))
+        tree = ast.parse(gameplay_source())
         functions = {
             node.name: node
             for node in tree.body
             if isinstance(node, ast.FunctionDef)
         }
-        upgrade = functions["_upgrade_selected_item_flow"]
+        upgrade = functions["upgrade_selected_item"]
         calls = {
-            node.func.id: node.lineno
+            called_name(node.func): node.lineno
             for node in ast.walk(upgrade)
             if isinstance(node, ast.Call)
-            and isinstance(node.func, ast.Name)
+            and called_name(node.func) is not None
         }
         self.assertNotIn("generate_fragment_substat", calls)
         self.assertNotIn("apply_fragment_substats", calls)
@@ -214,7 +219,7 @@ class FragmentSystemTests(unittest.TestCase):
 
     def test_fragment_page_uses_shared_weapon_inventory_renderer(self):
         source_path = Path(__file__).parents[2] / "main.py"
-        tree = ast.parse(source_path.read_text(encoding="utf-8"))
+        tree = ast.parse(gameplay_source())
         functions = {
             node.name: node
             for node in tree.body
@@ -223,10 +228,10 @@ class FragmentSystemTests(unittest.TestCase):
 
         def named_calls(function_name):
             return {
-                node.func.id
+                called_name(node.func)
                 for node in ast.walk(functions[function_name])
                 if isinstance(node, ast.Call)
-                and isinstance(node.func, ast.Name)
+                and called_name(node.func) is not None
             }
 
         self.assertIn(
@@ -245,7 +250,7 @@ class FragmentSystemTests(unittest.TestCase):
 
     def test_upgrade_and_delete_confirmation_routes_are_isolated(self):
         source_path = Path(__file__).parents[2] / "main.py"
-        tree = ast.parse(source_path.read_text(encoding="utf-8"))
+        tree = ast.parse(gameplay_source())
         functions = {
             node.name: node
             for node in tree.body
@@ -257,8 +262,8 @@ class FragmentSystemTests(unittest.TestCase):
             for node in ast.walk(functions[function_name]):
                 if (
                     isinstance(node, ast.Call)
-                    and isinstance(node.func, ast.Name)
-                    and node.func.id == "hold_for_confirmation"
+                    and called_name(node.func) is not None
+                    and called_name(node.func) == "hold_for_confirmation"
                     and node.args
                     and isinstance(node.args[0], ast.Constant)
                 ):
@@ -266,34 +271,34 @@ class FragmentSystemTests(unittest.TestCase):
             return actions
 
         self.assertEqual(
-            confirmation_actions("_upgrade_selected_item_flow"),
+            confirmation_actions("upgrade_selected_item"),
             [],
         )
         self.assertEqual(
-            confirmation_actions("_delete_selected_item_flow"),
+            confirmation_actions("delete_selected_item"),
             ["delete"],
         )
         upgrade_source = ast.get_source_segment(
-            source_path.read_text(encoding="utf-8"),
+            gameplay_source(),
             functions["upgrade_selected_item"],
         )
         delete_source = ast.get_source_segment(
-            source_path.read_text(encoding="utf-8"),
+            gameplay_source(),
             functions["delete_selected_item"],
         )
         self.assertIn('d.inventory_action_mode = "upgrade"', upgrade_source)
         self.assertIn('d.inventory_action_mode = "delete"', delete_source)
 
         upgrade_flow_source = ast.get_source_segment(
-            source_path.read_text(encoding="utf-8"),
-            functions["_upgrade_selected_item_flow"],
+            gameplay_source(),
+            functions["upgrade_selected_item"],
         )
         self.assertNotIn("game.goto = reload_items", upgrade_flow_source)
         self.assertIn("draw_refinement_menu", upgrade_flow_source)
 
     def test_character_attributes_have_no_inline_addition_markers(self):
         source_path = Path(__file__).parents[2] / "main.py"
-        source = source_path.read_text(encoding="utf-8")
+        source = gameplay_source()
         tree = ast.parse(source)
         character = next(
             node

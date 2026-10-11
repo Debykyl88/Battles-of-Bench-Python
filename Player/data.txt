@@ -1,13 +1,13 @@
 {
-    "dust": 5,
+    "dust": 25,
     "gems": 0,
-    "level": 60,
-    "money": 4373,
+    "level": 100,
+    "money": 41371,
     "skill_main": 1,
     "skill_skill": 1,
     "skill_ult": 1,
     "skill_talent": 1,
-    "xp": 296,
+    "xp": 834,
     "xpneeded": 454,
     "tryd": 0
 }

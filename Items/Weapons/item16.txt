@@ -1,1 +1,1 @@
-bow;;0d;;Soul Stealer;;18;;108;;63.8;;Health;;32;;Stealing the energy, let's go!;;0.045;;No ability.;;0;;0
+bow;;0d;;The Melter;;25;;127;;100;;Health;;25;;The bow of mass destruction. Not joking.;;0.045;;No ability.;;0;;0

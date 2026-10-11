@@ -15,6 +15,15 @@ def volume_setting(name, attr, default, description):
 
 SETTINGS = [
     {
+        "name": "Audio mode",
+        "attr": "audio_mode",
+        "type": "choice",
+        "choices": ["Pygame", "Apple Spatialize Stereo"],
+        "default": "Pygame",
+        "description": "Use Pygame, or Apple's Spatialize Stereo on macOS. Pick Fixed or Head Tracked in the AirPods menu.",
+        "accepted": ["Pygame", "Apple Spatialize Stereo"],
+    },
+    {
         "name": "Master volume",
         "attr": "master",
         "type": "slider",
@@ -87,7 +96,7 @@ SETTINGS = [
         "step": 1,
         "display": "volume",
         "default": 10,
-        "description": "Background atmosphere - wind, rain, room tones and more!",
+        "description": "Controls looping ambient sounds, which fade in over three seconds.",
         "accepted": "Off / 10%-100%",
     },
     {
@@ -103,11 +112,19 @@ SETTINGS = [
         "accepted": "Off / 10%-100%",
     },
     {
-        "name": "Spatial audio",
+        "name": "Directional sound cues",
         "attr": "spatial",
         "type": "bool",
         "default": False,
-        "description": "Enables 3D directional sound cues. Hear where things are coming from!",
+        "description": "Pan combat sounds left and right.",
         "accepted": ['Off', 'On'],
+    },
+    {
+        "name": "Mute music for other players",
+        "attr": "mute_music_for_other_apps",
+        "type": "bool",
+        "default": True,
+        "description": "(macOS only) Get out of the way of your favorite tunes! This will mute the game music when other apps are playing audio.",
+        "accepted": ["Off", "On"],
     },
 ]

@@ -31,6 +31,8 @@ import sys
 import time
 import json
 import math
+from collections import OrderedDict
+from functools import wraps
 try:
     import pygame # Requires: pip install pygame
 except ImportError:
@@ -76,16 +78,80 @@ native_music_process = None
 native_music_file = None
 native_music_volume = 0.0
 native_music_generation = 0
+channel_sound_names = {}
 
-# --- In-memory sound cache (prevents reloading files each play) ---
-sound_cache = {}  # path -> pygame.mixer.Sound
+# Audio mode changes and playback commands are serialized; preload decoding
+# uses the separate mixer lock and never holds up the settings reader.
+backend_lock = threading.RLock()
+apple_audio_backend = None
+active_music_file = None
+music_channel = None
+music_transition_generation = 0
+channel_categories = {}
+intro_audio_until = 0.0
+warmed_effects = {}
+prepared_crossfade_sounds = {}
+music_channel_id = None
+active_ambient = {}
+ambient_fades = {}
+music_fade = None
+fade_worker = None
+external_music_playing = False
+
+
+def serialize_backend(function):
+    @wraps(function)
+    def wrapped(*args, **kwargs):
+        with backend_lock:
+            return function(*args, **kwargs)
+    return wrapped
+
+
+class SoundCache(OrderedDict):
+    """Bounded LRU cache; eviction never changes a playing Sound's samples."""
+    def __init__(self, budget):
+        super().__init__()
+        self.budget = budget
+        self.bytes = 0
+
+    def __getitem__(self, key):
+        value = super().__getitem__(key)
+        self.move_to_end(key)
+        return value
+
+    def get(self, key, default=None):
+        try:
+            return self[key]
+        except KeyError:
+            return default
+
+    def __setitem__(self, key, value):
+        size = memoryview(value).nbytes
+        if key in self:
+            self.bytes -= memoryview(super().__getitem__(key)).nbytes
+            super().__delitem__(key)
+        if size > self.budget:
+            return
+        while self and self.bytes + size > self.budget:
+            _, evicted = self.popitem(last=False)
+            self.bytes -= memoryview(evicted).nbytes
+        super().__setitem__(key, value)
+        self.bytes += size
+
+    def clear(self):
+        super().clear()
+        self.bytes = 0
+
+
+# Base PCM and pitch variants have independent budgets. Neither is compressed.
+sound_cache = SoundCache(256 * 1024 * 1024)  # path -> pygame.mixer.Sound
 sound_cache_lock = threading.Lock()
 # SDL_mixer's load and sample-conversion APIs are not safe to call concurrently
 # on every supported backend, especially the macOS SDL build.
 mixer_lock = threading.RLock()
 
 # Cache for pitch-shifted sounds to avoid rebuilding every request.
-pitched_sound_cache = {}  # (path, pitch_key) -> pygame.mixer.Sound
+pitched_sound_cache = SoundCache(64 * 1024 * 1024)  # (path, pitch_key) -> pygame.mixer.Sound
 
 # --- Helper to silence noisy C-level stderr messages (context manager)
 from contextlib import contextmanager
@@ -190,9 +256,48 @@ def _native_stop_music():
         process.terminate()
 
 
+def send_apple(op, **payload):
+    """Recover from a stopped helper without losing the standard audio path."""
+    global apple_audio_backend
+    backend = apple_audio_backend
+    if backend is None:
+        return False
+    try:
+        backend.send(op, **payload)
+        return True
+    except (OSError, RuntimeError) as error:
+        apple_audio_backend = None
+        backend.close()
+        ensure_pygame()
+        print(f"[Audio] Apple helper stopped; using standard audio: {error}")
+        # Play/precache/settings failures retain the selected background music.
+        # Stop commands clear the tracked music first when appropriate.
+        ambient_tracks = list(active_ambient.items())
+        active_ambient.clear()
+        ambient_fades.clear()
+        for name, pitch in ambient_tracks:
+            play_sound_thread(name, pitch)
+        if active_music_file and op != "music":
+            start_music(active_music_file)
+        return False
+
+
+@serialize_backend
 def stop_all_audio():
     """Stop every active sound on either the SDL or native macOS backend."""
-    if MIXER_AVAILABLE:
+    global active_music_file, music_channel, music_transition_generation
+    music_transition_generation += 1
+    if music_channel is not None:
+        music_channel.stop()
+        music_channel = None
+    global music_fade
+    music_fade = None
+    active_ambient.clear()
+    ambient_fades.clear()
+    active_music_file = None
+    if apple_audio_backend is not None and send_apple("stop"):
+        return
+    if MIXER_AVAILABLE and pygame.mixer.get_init():
         with mixer_lock:
             pygame.mixer.stop()
             pygame.mixer.music.stop()
@@ -218,15 +323,8 @@ def _load_cached_sound(sound_file):
         if sound_file in sound_cache:
             return sound_cache[sound_file]
 
-    # Clean ID3 tags if MP3 (prevents BOM warnings), only once per file
-    if sound_file.lower().endswith('.mp3'):
-        global _already_cleaned_mp3s
-        if sound_file not in _already_cleaned_mp3s:
-            try:
-                clean_id3_tags(sound_file)
-            except Exception:
-                print(f"[ID3] Could not clean {sound_file}; trying the audio decoder.")
-            _already_cleaned_mp3s.add(sound_file)
+    # Decode once and cache PCM. Suppress harmless metadata warnings instead
+    # of scanning/rewriting the source MP3 before every first decode.
     # Load the sound from disk
     try:
         # Silence noisy C-level decoder warnings during load (harmless ID3 tag warnings)
@@ -235,6 +333,11 @@ def _load_cached_sound(sound_file):
     except Exception as e:
         print(f"Error loading sound file {sound_file}: {e}")
         return None
+
+    if os.path.basename(sound_file).lower().startswith(("ambient", "ambience")) or os.path.basename(os.path.dirname(sound_file)).lower() == "music" or os.path.splitext(os.path.basename(sound_file))[0] in ("shop_enchant1", "shop_enchant2"):
+        with sound_cache_lock:
+            sound_cache[sound_file] = sound
+        return sound
 
     # Attempt to trim leading silence (optional, best-effort)
     try:
@@ -251,7 +354,7 @@ def _load_cached_sound(sound_file):
             arr2 = arr
 
         # Compute per-sample max across channels
-        abs_max = _np.max(_np.abs(arr2), axis=1)
+        abs_max = _np.max(_np.abs(arr2.astype(_np.float32)), axis=1)
 
         # Heuristic threshold: less aggressive to avoid chopping attack transients
         if _np.issubdtype(arr2.dtype, _np.integer):
@@ -288,18 +391,40 @@ def _load_cached_sound(sound_file):
         return sound
 
 
-def load_cached_sound(sound_file):
+def load_cached_sound(sound_file, background=False):
     """Load a sound while keeping SDL_mixer operations single-threaded."""
-    with mixer_lock:
-        return _load_cached_sound(sound_file)
+    with sound_cache_lock:
+        cached = warmed_effects.get(sound_file) or sound_cache.get(sound_file)
+        if cached is not None:
+            return cached
+    while not shutdown_flag.is_set():
+        with mixer_lock:
+            if not background or time.monotonic() >= intro_audio_until:
+                return _load_cached_sound(sound_file)
+        shutdown_flag.wait(0.02)
+    return None
 
 
 # --- ID3 tag fixer (attempt to repair or strip malformed ID3 tags) ---
 import shutil
 import subprocess
 
+@serialize_backend
 def stop_specific_sound(sound_name):
     """Stops all playing instances of a specific sound file (or streaming music)."""
+    global active_music_file, music_channel, music_transition_generation, music_fade
+    active_ambient.pop(sound_name, None)
+    ambient_fades.pop(sound_name, None)
+    matches_music = bool(active_music_file and os.path.splitext(os.path.basename(active_music_file))[0] == sound_name)
+    if matches_music:
+        music_transition_generation += 1
+        if music_channel is not None:
+            music_channel.stop()
+            music_channel = None
+        music_fade = None
+        active_music_file = None
+    if apple_audio_backend is not None and send_apple("stop", name=sound_name):
+        return
     try:
         if not MIXER_AVAILABLE:
             # afplay cannot target an individual effect process by filename, but
@@ -307,11 +432,6 @@ def stop_specific_sound(sound_name):
             if native_music_file and os.path.splitext(os.path.basename(native_music_file))[0] == sound_name:
                 _native_stop_music()
             return
-        # Check if the currently streaming music matches the sound_name
-        # Note: Pygame doesn't provide an easy way to get the *name* of the currently playing stream.
-        # But stopping music is safe to do if the user requested to stop a known music track.
-        # We can broadly stop music if we suspect it's playing that track (or just stop music if it's a music command).
-        # We'll just stop the cached sound explicitly first.
         sound_file_mp3 = os.path.join(SOUNDS_DIR, f"{sound_name}.mp3")
         sound_file_wav = os.path.join(SOUNDS_DIR, f"{sound_name}.wav")
         music_file_mp3 = os.path.join(SOUNDS_DIR, 'Music', f"{sound_name}.mp3")
@@ -325,12 +445,21 @@ def stop_specific_sound(sound_name):
                         sound_cache[path].stop()
                         stopped_something = True
 
-            # If it wasn't in cache, it might be the streaming track (which bypasses cache).
-            # We'll just issue a mixer.music.stop() if we didn't find it in the cache,
-            # assuming it might be the active stream.
-            if not stopped_something:
+            with sound_cache_lock:
+                for (path, _), variant in list(pitched_sound_cache.items()):
+                    if path in [sound_file_mp3, sound_file_wav, music_file_mp3, music_file_wav]:
+                        variant.stop()
+                        stopped_something = True
+            # Track channel names independently of the LRU cache; an evicted
+            # Sound may still be playing.
+            for channel_id, name in list(channel_sound_names.items()):
+                if name == sound_name:
+                    pygame.mixer.Channel(channel_id).stop()
+                    channel_sound_names.pop(channel_id, None)
+                    stopped_something = True
+            if matches_music:
                 pygame.mixer.music.stop()
-             
+
         print(f"[{time.strftime('%Y-%m-%d %H:%M:%S')}] Stopped specific sound: {sound_name}")
     except Exception as e:
         print(f"Error stopping specific sound {sound_name}: {e}")
@@ -401,12 +530,10 @@ def clean_id3_tags(mp3_path):
         return False
 
 
-def preload_sounds():
-    """Background preload: walk `SOUNDS_DIR` and cache all .mp3/.wav files.
-
-    Runs in the background to avoid blocking server startup and improves first-play latency.
-    """
-    import concurrent.futures
+def preload_sounds(wait=False):
+    """Cache short effects; wait=True acknowledges each decode before returning."""
+    with backend_lock:
+        preload_backend = apple_audio_backend
     try:
         extensions = {'.mp3', '.wav'}
         files = []
@@ -452,32 +579,79 @@ def preload_sounds():
         if total == 0:
             print("[Preload] No sound files found to cache.")
             return
-        print(f"[Preload] Caching {total} sound files in background (threaded)...")
+        priority_names = {"switch", "woosh", "woosh_out", "sound_test", "map_switch2", "map_switch3"}
+        files.sort(key=lambda path: (os.path.splitext(os.path.basename(path))[0] not in priority_names, os.path.getsize(path), path))
+        print(f"[Preload] Warming {total} effects (wait={wait}).")
         cached = 0
-        errors = 0
-        # Keep the executor for background startup, but load one file at a time:
-        # SDL_mixer can crash when several decoder calls run concurrently.
-        with concurrent.futures.ThreadPoolExecutor(max_workers=1) as executor:
-            future_to_file = {executor.submit(load_cached_sound, f): f for f in files}
-            for idx, future in enumerate(concurrent.futures.as_completed(future_to_file), start=1):
-                f = future_to_file[future]
-                try:
-                    if future.result() is not None:
+        for file_path in files:
+            if shutdown_flag.is_set():
+                break
+            # Stop this warmup if a mode switch replaces its backend.
+            with backend_lock:
+                if preload_backend is not apple_audio_backend:
+                    break
+                if preload_backend is not None:
+                    try:
+                        if wait:
+                            ready = native_prepare("preload", path=file_path, pitch=1.0)
+                            if not ready:
+                                return False
+                        else:
+                            preload_backend.send("preload", path=file_path, pitch=1.0)
                         cached += 1
-                except Exception as e:
-                    errors += 1
-                    print(f"[Preload] Error caching {f}: {e}")
-        print(f"[Preload] Done. Cached: {cached}/{total}, errors: {errors}.")
+                    except (OSError, RuntimeError):
+                        break
+            if preload_backend is None and MIXER_AVAILABLE:
+                while time.monotonic() < intro_audio_until:
+                    if shutdown_flag.wait(max(0.0, min(0.02, intro_audio_until - time.monotonic()))):
+                        return
+                sound = load_cached_sound(file_path, background=not wait)
+                if sound is not None:
+                    warmed_effects[file_path] = sound
+                    cached += 1
+                elif wait:
+                    return False
+            elif preload_backend is None:
+                break
+            # Cooperative yielding avoids a startup scan monopolizing SDL.
+            if shutdown_flag.wait(0.002):
+                break
+        print(f"[Preload] Queued/cached {cached}/{total} effects.")
 
         # Keep preload silent; startup audio should only come from explicit gameplay events.
         print("[Preload] Sound cache warmup finished silently.")
+        return cached == total
 
     except Exception as e:
         print(f"[Preload] Unexpected error during preload: {e}")
 
 
-_volume_cache = {}
-_volume_file_mtime = 0
+settings_lock = threading.RLock()
+_settings_snapshot = {}
+_settings_stamp = None
+_settings_preview = {}
+
+
+def read_audio_settings(force=False):
+    """Read once per file version; retain the last valid snapshot during writes."""
+    global _settings_snapshot, _settings_stamp
+    with settings_lock:
+        try:
+            stat = os.stat(VOLUME_FILE_PATH)
+            stamp = (stat.st_mtime_ns, stat.st_size)
+            if not force and stamp == _settings_stamp:
+                return {**_settings_snapshot, **_settings_preview}
+            with open(VOLUME_FILE_PATH, "r", encoding="utf-8") as stream:
+                data = json.load(stream)
+            if not isinstance(data, dict):
+                return {**_settings_snapshot, **_settings_preview}
+            _settings_snapshot = data
+            _settings_stamp = stamp
+        except (OSError, ValueError):
+            pass
+        return {**_settings_snapshot, **_settings_preview}
+
+
 # Kept for compatibility with callers that imported the old tuning constant;
 # an exponent of one is a linear slider.
 PERCEPTUAL_VOLUME_EXPONENT = 1.0
@@ -501,73 +675,440 @@ def volume_percent_from_gain(gain):
     return round(gain * 100)
 
 def get_volume(key="sound"):
-    """Read a 0-10 setting and return linear mixer gain."""
-    global _volume_cache, _volume_file_mtime
-    default_volume = 1.0 # Default to 100% if file is missing or invalid
+    """Read a category's gain from the cached settings snapshot."""
+    settings = read_audio_settings()
+    if (key == "music" and external_music_playing
+            and settings.get("mute_music_for_other_apps", True)):
+        return 0.0
+    if settings.get("disable_audio_completely") is True:
+        return 0.0
     try:
-        if not os.path.isfile(VOLUME_FILE_PATH):
-             return default_volume
-
-        current_mtime = os.path.getmtime(VOLUME_FILE_PATH)
-        if current_mtime == _volume_file_mtime and key in _volume_cache:
-            return _volume_cache[key]
-
-        try:
-            with open(VOLUME_FILE_PATH, 'r', encoding='utf-8') as f:
-                settings = json.load(f)
-        except json.JSONDecodeError:
-            return default_volume
-            
-        settings_dict = {}
-        audio_disabled = settings.get("disable_audio_completely") is True
-        for k in ["master", "sound", "ambient", "sfx", "dialogue", "music"]:
-            if audio_disabled:
-                settings_dict[k] = 0.0
-            elif k in settings:
-                val = int(settings[k])
-                settings_dict[k] = perceptual_volume_gain(val)
-            else:
-                settings_dict[k] = default_volume
-
-        master_gain = settings_dict["master"]
-        for k in ("sound", "ambient", "sfx", "dialogue", "music"):
-            settings_dict[k] *= master_gain
-
-        _volume_cache = settings_dict
-        _volume_file_mtime = current_mtime
-
-        return _volume_cache.get(key, default_volume)
-
-    except Exception:
-        return default_volume
+        gain = perceptual_volume_gain(settings.get(key, 10))
+        if key != "master":
+            gain *= perceptual_volume_gain(settings.get("master", 10))
+        return gain
+    except (TypeError, ValueError, OverflowError):
+        return 1.0
 
 
 def spatial_audio_enabled():
-    """Return the current spatial-audio toggle from the shared settings file."""
+    return read_audio_settings().get("spatial", False) is True
+
+
+def ensure_pygame():
+    if MIXER_AVAILABLE and not pygame.mixer.get_init():
+        with mixer_lock:
+            pygame.mixer.init(frequency=44100, size=-16, channels=2, buffer=1024)
+            pygame.mixer.set_num_channels(64)
+            pygame.mixer.set_reserved(5)
+
+
+def apple_settings():
+    return {
+        "gains": {key: get_volume(key) for key in ("sound", "sfx", "ambient", "dialogue", "music")},
+        "directional": spatial_audio_enabled(),
+    }
+
+
+def native_prepare(op, **payload):
+    token = os.urandom(16).hex()
+    path = os.path.join(BASE_DIR, "General", "Temp", f"audio-ready-{token}.json")
     try:
-        if not os.path.isfile(VOLUME_FILE_PATH):
+        if not send_apple(op, readyFile=path, **payload):
             return False
-        with open(VOLUME_FILE_PATH, "r", encoding="utf-8") as f:
-            return bool(json.load(f).get("spatial", False))
-    except Exception:
+        deadline = time.monotonic() + 60
+        while time.monotonic() < deadline and not shutdown_flag.is_set():
+            if os.path.isfile(path):
+                with open(path, encoding="utf-8") as stream:
+                    return json.load(stream).get("ready") is True
+            shutdown_flag.wait(0.005)
         return False
+    finally:
+        if os.path.exists(path):
+            os.unlink(path)
 
 
-def refresh_audio_settings():
-    """Invalidate cached values and update an already playing music stream."""
-    global _volume_cache, _volume_file_mtime
-    _volume_cache = {}
-    _volume_file_mtime = 0
-    if MIXER_AVAILABLE:
-        try:
+@serialize_backend
+def prepare_launch_audio(name, token):
+    if len(token) != 32 or any(char not in "0123456789abcdef" for char in token):
+        return
+    ready = False
+    try:
+        stop_all_audio()
+        ensure_pygame()
+        ready = preload_sounds(wait=True)
+        if ready and apple_audio_backend is not None:
+            for track in ("night_1", name):
+                path = os.path.join(SOUNDS_DIR, "Music", track + ".mp3")
+                if not native_prepare("prepare_music", path=path, name=track):
+                    ready = False
+                    break
+        elif ready and MIXER_AVAILABLE:
+            for track in ("night_1", name):
+                path = os.path.join(SOUNDS_DIR, "Music", track + ".mp3")
+                sound = load_cached_sound(path)
+                if sound is None:
+                    ready = False
+                    break
+                warmed_effects[path] = sound
+            if ready:
+                # A private zero-gain Sound prevents a full-volume music attack.
+                music = pygame.mixer.Sound(buffer=warmed_effects[path].get_raw())
+                music.set_volume(0.0)
+                prepared_crossfade_sounds[path] = music
+        print(f"[Audio] Launch warmup ready={ready}; pinned voices={len(warmed_effects)}")
+    except Exception as error:
+        print(f"[Audio] Launch warmup failed: {error}")
+        ready = False
+    path = os.path.join(BASE_DIR, "General", "Temp", f"audio-ready-{token}.json")
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path + ".tmp", "w", encoding="utf-8") as stream:
+        json.dump({"ready": ready}, stream)
+    os.replace(path + ".tmp", path)
+
+
+@serialize_backend
+def play_ready_sound(name, token):
+    global intro_audio_until
+    if len(token) != 32 or any(char not in "0123456789abcdef" for char in token):
+        return
+    ready_path = os.path.join(BASE_DIR, "General", "Temp", f"audio-ready-{token}.json")
+    try:
+        path = next((os.path.join(SOUNDS_DIR, name + extension)
+                     for extension in (".mp3", ".wav")
+                     if os.path.isfile(os.path.join(SOUNDS_DIR, name + extension))), None)
+        if path is None:
+            raise ValueError("Sound not found")
+        if apple_audio_backend is not None and send_apple("play", path=path, name=name,
+                pitch=1.0, category="sound", pan=0.0, readyFile=ready_path):
+            return  # Native decoding acknowledges only after the voice is queued.
+        if MIXER_AVAILABLE:
+            if name == "woosh_out":
+                intro_audio_until = time.monotonic() + 15
+            prepared = load_cached_sound(path)
+            if prepared is None:
+                raise ValueError("Sound could not be decoded")
+            if name == "woosh_out":
+                intro_audio_until = time.monotonic() + prepared.get_length() + 0.05
+            play_sound_thread(name)
             with mixer_lock:
+                ready = any(sound_name == name and pygame.mixer.Channel(channel_id).get_busy()
+                            for channel_id, sound_name in channel_sound_names.items())
+        else:
+            ready = _native_play(path, get_volume("sound")) is not None
+    except Exception as error:
+        if name == "woosh_out":
+            intro_audio_until = 0.0
+        print(f"[Audio] Synchronized playback failed: {error}")
+        ready = False
+    os.makedirs(os.path.dirname(ready_path), exist_ok=True)
+    temporary = ready_path + ".tmp"
+    with open(temporary, "w", encoding="utf-8") as stream:
+        json.dump({"ready": ready}, stream)
+    os.replace(temporary, ready_path)
+
+
+def precache_music(name):
+    # SDL needs a second voice for overlap; prepare it while the launch menu is open.
+    if apple_audio_backend is not None or not MIXER_AVAILABLE:
+        return
+    while time.monotonic() < intro_audio_until:
+        if shutdown_flag.wait(max(0.0, min(0.02, intro_audio_until - time.monotonic()))):
+            return
+    for extension in (".mp3", ".wav"):
+        path = os.path.join(SOUNDS_DIR, "Music", name + extension)
+        if os.path.isfile(path):
+            load_cached_sound(path, background=True)
+            return
+
+
+@serialize_backend
+def crossfade_music(name, duration):
+    global active_music_file, music_channel, music_transition_generation, music_channel_id, music_fade
+    music_fade = None
+    duration = max(0.05, min(10.0, float(duration)))
+    if not math.isfinite(duration):
+        return
+    path = next((os.path.join(SOUNDS_DIR, "Music", name + extension)
+                 for extension in (".mp3", ".wav")
+                 if os.path.isfile(os.path.join(SOUNDS_DIR, "Music", name + extension))), None)
+    if path is None:
+        print(f"[Audio] Missing crossfade music: {name}")
+        return
+    if apple_audio_backend is not None and send_apple("crossfade", path=path, name=name, duration=duration):
+        active_music_file = path
+        active_ambient.clear()
+        ambient_fades.clear()
+        return
+    if not MIXER_AVAILABLE:
+        # Last-resort afplay has no live gain control; the native helper is preferred above.
+        print("[Audio] Crossfade unavailable in afplay fallback.")
+        start_music(path)
+        return
+    incoming = prepared_crossfade_sounds.pop(path, None)
+    if incoming is None:
+        source = load_cached_sound(path)
+        incoming = pygame.mixer.Sound(buffer=source.get_raw()) if source is not None else None
+        if incoming is not None:
+            incoming.set_volume(0.0)
+    if incoming is None:
+        return
+    music_transition_generation += 1
+    token = music_transition_generation
+    old_music = music_channel
+    old_music_gain = old_music.get_volume() if old_music is not None else pygame.mixer.music.get_volume()
+    with mixer_lock:
+        outgoing = []
+        for channel_id, sound_name in channel_sound_names.items():
+            channel = pygame.mixer.Channel(channel_id)
+            if channel.get_busy() and (sound_name == "ambience_1" or channel_categories.get(channel_id) == "ambient"):
+                outgoing.append((channel, channel.get_sound(), channel.get_volume()))
+        for name in list(ambient_fades):
+            active_ambient.pop(name, None)
+        ambient_fades.clear()
+        channel_id = 2 if music_channel_id == 1 else 1
+        new_music = pygame.mixer.Channel(channel_id)
+        new_music.play(incoming, loops=-1, fade_ms=0)
+        new_music.set_volume(0.0)
+        incoming.set_volume(1.0)
+        music_channel_id = channel_id
+        channel_sound_names[channel_id] = name
+        channel_categories[channel_id] = "music"
+        music_channel = new_music
+        active_music_file = path
+    threading.Thread(target=fade_music_channels,
+                     args=(token, duration, old_music, old_music_gain, new_music, incoming, outgoing),
+                     daemon=True).start()
+
+
+def fade_music_channels(token, duration, old_music, old_gain, new_music, incoming, outgoing):
+    started = time.monotonic()
+    while not shutdown_flag.is_set():
+        with backend_lock:
+            if token != music_transition_generation:
+                return
+            progress = min(1.0, (time.monotonic() - started) / duration)
+            fade_out = math.cos(progress * math.pi / 2)
+            fade_in = math.sin(progress * math.pi / 2)
+            with mixer_lock:
+                if new_music.get_sound() is not incoming:
+                    return
+                new_music.set_volume(get_volume("music") * fade_in)
+                # The outgoing track must respect temporary music mute too.
+                outgoing_gain = min(old_gain, get_volume("music")) * fade_out
+                if old_music is not None:
+                    old_music.set_volume(outgoing_gain)
+                else:
+                    pygame.mixer.music.set_volume(outgoing_gain)
+                for channel, voice, gain in outgoing:
+                    if channel.get_sound() is voice:
+                        channel.set_volume(gain * fade_out)
+                if progress == 1.0:
+                    if old_music is not None:
+                        old_music.stop()
+                    else:
+                        pygame.mixer.music.stop()
+                    for channel, voice, _ in outgoing:
+                        if channel.get_sound() is voice:
+                            channel.stop()
+                    return
+        shutdown_flag.wait(1 / 120)
+
+
+def update_standard_fades(now=None):
+    """Keep fade gain separate from category gain, including mute changes."""
+    global music_fade
+    now = time.monotonic() if now is None else now
+    if apple_audio_backend is not None or not MIXER_AVAILABLE:
+        return False
+    pending = False
+    with mixer_lock:
+        if music_fade is not None:
+            started, duration = music_fade
+            factor = min(1.0, max(0.0, (now - started) / duration))
+            pygame.mixer.music.set_volume(get_volume("music") * factor)
+            pending |= factor < 1
+            if factor == 1:
+                music_fade = None
+        for name, (channel, sound, started) in list(ambient_fades.items()):
+            if not channel.get_busy() or channel.get_sound() is not sound:
+                ambient_fades.pop(name, None)
+                active_ambient.pop(name, None)
+                continue
+            factor = min(1.0, max(0.0, (now - started) / 3.0))
+            channel.set_volume(get_volume("ambient") * factor)
+            pending |= factor < 1
+    return pending
+
+
+def start_fade_worker():
+    global fade_worker
+    if fade_worker is not None and fade_worker.is_alive():
+        return
+    def work():
+        while not shutdown_flag.wait(0.01):
+            with backend_lock:
+                pending = update_standard_fades()
+            if not pending:
+                shutdown_flag.wait(0.1)
+    fade_worker = threading.Thread(target=work, daemon=True)
+    fade_worker.start()
+
+
+@serialize_backend
+def stop_ambient():
+    names = list(active_ambient)
+    for name in names:
+        stop_specific_sound(name)
+    active_ambient.clear()
+    ambient_fades.clear()
+    if apple_audio_backend is not None:
+        send_apple("stop", name="AMBIENT")
+
+
+def start_music(file_path, fade=0.0):
+    global active_music_file, music_channel, music_transition_generation
+    music_transition_generation += 1
+    if music_channel is not None:
+        music_channel.stop()
+        music_channel = None
+    global music_fade
+    music_fade = None
+    fade = max(0.0, float(fade)) if math.isfinite(float(fade)) else 0.0
+    active_music_file = file_path
+    if apple_audio_backend is not None and send_apple("music", path=file_path,
+            name=os.path.splitext(os.path.basename(file_path))[0], fade=fade):
+        return
+    if MIXER_AVAILABLE:
+        with mixer_lock:
+            with suppress_stderr():
+                pygame.mixer.music.load(file_path)
+            pygame.mixer.music.set_volume(0.0 if fade else get_volume("music"))
+            pygame.mixer.music.play(loops=-1)
+            if fade:
+                music_fade = (time.monotonic(), fade)
+                start_fade_worker()
+    else:
+        _native_start_music(file_path, get_volume("music"))
+
+
+@serialize_backend
+def stop_music():
+    global active_music_file, music_channel, music_transition_generation
+    music_transition_generation += 1
+    if music_channel is not None:
+        music_channel.stop()
+        music_channel = None
+    global music_fade
+    music_fade = None
+    active_music_file = None
+    if apple_audio_backend is not None and send_apple("stop", name="MUSIC"):
+        return
+    if MIXER_AVAILABLE:
+        with mixer_lock:
+            pygame.mixer.music.stop()
+    else:
+        _native_stop_music()
+
+
+@serialize_backend
+def refresh_audio_settings(clear_preview=True):
+    """Switch modes live and retain the currently selected music track."""
+    global apple_audio_backend
+    if clear_preview:
+        with settings_lock:
+            _settings_preview.clear()
+    settings = read_audio_settings(force=True)
+    wants_apple = sys.platform == "darwin" and (settings.get("audio_mode", "Pygame") == "Apple Spatialize Stereo" or not MIXER_AVAILABLE)
+    if wants_apple and apple_audio_backend is None:
+        candidate = None
+        try:
+            try:
+                from Scripts.apple_audio import AppleAudio
+            except ModuleNotFoundError:
+                from apple_audio import AppleAudio
+            candidate = AppleAudio(BASE_DIR)
+            candidate.send("settings", **apple_settings())
+        except Exception as error:
+            if candidate is not None:
+                candidate.close()
+            print(f"[Audio] Apple mode unavailable; using standard audio: {error}")
+            ensure_pygame()
+        else:
+            music_file = active_music_file
+            ambient_tracks = list(active_ambient.items())
+            stop_all_audio()
+            apple_audio_backend = candidate
+            if music_file:
+                start_music(music_file)
+            for name, pitch in ambient_tracks:
+                play_sound_thread(name, pitch)
+            mode = "Apple Spatialize Stereo" if settings.get("audio_mode") == "Apple Spatialize Stereo" else "Native macOS compatibility"
+            print(f"[Audio] {mode} mode enabled.")
+    elif not wants_apple and apple_audio_backend is not None:
+        # Initialize the replacement before stopping the working backend.
+        ensure_pygame()
+        music_file = active_music_file
+        ambient_tracks = list(active_ambient.items())
+        previous_backend = apple_audio_backend
+        stop_all_audio()
+        if apple_audio_backend is previous_backend:
+            previous_backend.close()
+        apple_audio_backend = None
+        if music_file:
+            start_music(music_file)
+        for name, pitch in ambient_tracks:
+            play_sound_thread(name, pitch)
+        print("[Audio] Standard audio mode enabled.")
+    if apple_audio_backend is not None and send_apple("settings", **apple_settings()):
+        return
+    if MIXER_AVAILABLE:
+        ensure_pygame()
+        with mixer_lock:
+            if music_fade is None:
                 pygame.mixer.music.set_volume(get_volume("music"))
-        except Exception:
-            pass
+            update_standard_fades()
+            if music_channel is not None:
+                music_channel.set_volume(get_volume("music"))
     elif native_music_file:
-        # afplay has no runtime volume control, so restart the loop at the
-        # newly selected volume.
         _native_start_music(native_music_file, get_volume("music"))
+
+
+@serialize_backend
+def preview_audio_settings(command):
+    """Apply a provisional volume to playing audio without rewriting the save."""
+    parts = command.split()
+    if len(parts) != 3 or parts[1] not in (
+        "master", "music", "sound", "sfx", "ambient", "dialogue"
+    ):
+        return False
+    try:
+        value = float(parts[2])
+    except ValueError:
+        return False
+    if not math.isfinite(value) or not 0 <= value <= 10:
+        return False
+    with settings_lock:
+        _settings_preview[parts[1]] = value
+    refresh_audio_settings(clear_preview=False)
+    return True
+
+
+@serialize_backend
+def precache_sound(payload):
+    name, pitch = parse_sound_and_pitch(payload)
+    if not name:
+        return
+    for extension in (".mp3", ".wav"):
+        path = os.path.join(SOUNDS_DIR, name + extension)
+        if os.path.isfile(path):
+            if apple_audio_backend is not None and send_apple("preload", path=path, pitch=pitch):
+                return
+            if MIXER_AVAILABLE:
+                base = load_cached_sound(path)
+                if base is not None:
+                    get_pitched_sound(path, base, pitch)
+            return
 
 
 def parse_sound_and_pitch(command):
@@ -625,8 +1166,19 @@ def parse_play_request(command):
             except ValueError:
                 pan = 0.0
 
-    sound_name, pitch = parse_sound_and_pitch(payload)
-    return sound_name, pitch, volume_key, pan
+    # Keep omission distinct from explicit 1: music uses seconds, effects pitch.
+    sound_name, argument = payload.strip(), None
+    head, separator, tail = sound_name.rpartition(" ")
+    if separator and head.strip():
+        try:
+            argument = float(tail)
+        except ValueError:
+            pass
+        else:
+            sound_name = head.strip()
+            if not math.isfinite(argument) or argument < 0:
+                argument = None
+    return sound_name, argument, volume_key, pan
 
 
 def _get_pitched_sound(sound_file, base_sound, pitch):
@@ -651,7 +1203,7 @@ def _get_pitched_sound(sound_file, base_sound, pitch):
             return cached
 
     try:
-        arr = _sndarray.array(base_sound)
+        arr = _sndarray.samples(base_sound)  # read-only use of the existing PCM; avoid an extra full copy
         if arr.size == 0:
             return base_sound
 
@@ -714,11 +1266,18 @@ def _get_pitched_sound(sound_file, base_sound, pitch):
 
 def get_pitched_sound(sound_file, base_sound, pitch):
     """Create pitch-shifted mixer sounds without concurrent SDL access."""
+    if abs(pitch - 1.0) < 1e-9:
+        return base_sound
+    with sound_cache_lock:
+        cached = pitched_sound_cache.get((sound_file, f"{pitch:.4f}"))
+        if cached is not None:
+            return cached
     with mixer_lock:
         return _get_pitched_sound(sound_file, base_sound, pitch)
 
 
-def play_sound_thread(sound_name, pitch=1.0, volume_key=None, pan=0.0):
+@serialize_backend
+def play_sound_thread(sound_name, pitch=None, volume_key=None, pan=0.0):
     """Plays a single sound file in a separate thread using cached Sound objects.
 
     Uses per-play channel volume (doesn't mutate the cached Sound volume).
@@ -733,18 +1292,11 @@ def play_sound_thread(sound_name, pitch=1.0, volume_key=None, pan=0.0):
     vol_key = volume_key or "sound"
 
     if os.path.isfile(sound_file_mp3):
-        # _load_cached_sound performs the serialized ID3 cleanup before load.
         sound_file = sound_file_mp3
     elif os.path.isfile(sound_file_wav):
         sound_file = sound_file_wav
     # Fallback to Music folder
     elif os.path.isfile(music_file_mp3):
-        # Music bypasses the cache, so keep its metadata cleanup serialized.
-        with mixer_lock:
-            try:
-                clean_id3_tags(music_file_mp3)
-            except Exception:
-                pass
         sound_file = music_file_mp3
         vol_key = "music"
     elif os.path.isfile(music_file_wav):
@@ -754,31 +1306,27 @@ def play_sound_thread(sound_name, pitch=1.0, volume_key=None, pan=0.0):
         print(f"Error: Sound file not found: {sound_file_mp3} or {sound_file_wav} (or in Music folder)")
         return
 
+    if sound_name.lower().startswith(("ambient", "ambience")):
+        vol_key = "ambient"
+    elif sound_name.lower().startswith("music_"):
+        vol_key = "music"
+    if vol_key == "music":
+        start_music(sound_file, fade=0.0 if pitch is None else pitch)
+        return
+    pitch = pitch if pitch is not None and math.isfinite(pitch) and pitch > 0 else 1.0
+    if vol_key == "ambient" and sound_name in active_ambient:
+        if active_ambient[sound_name] == pitch:
+            return
+        stop_specific_sound(sound_name)
+
     print(f"[{time.strftime('%Y-%m-%d %H:%M:%S')}] Received request to play: {sound_name} (File: {sound_file}, Pitch: {pitch:.3f}x)")
 
     try:
-        # If this is a music track (inside Sounds/Music), stream it rather than caching
-        relpath = os.path.relpath(sound_file, SOUNDS_DIR)
-        topdir = relpath.split(os.sep)[0] if relpath and relpath != os.curdir else ''
-        if (topdir.lower() == 'music' or vol_key == 'music') and abs(pitch - 1.0) < 1e-9:
-            volume = get_volume(key=vol_key) if vol_key == 'music' else get_volume(key="sound")
-            display_volume = volume_percent_from_gain(volume)
-            print(
-                f"[{time.strftime('%Y-%m-%d %H:%M:%S')}] "
-                f"Streaming music '{sound_name}' at volume {display_volume}% "
-                f"(mixer gain {volume:.3f})"
-            )
-            if not MIXER_AVAILABLE:
-                _native_start_music(sound_file, volume)
-                return
-            try:
-                with mixer_lock:
-                    with suppress_stderr():
-                        pygame.mixer.music.load(sound_file)
-                    pygame.mixer.music.set_volume(volume)
-                    pygame.mixer.music.play(loops=-1)
-            except Exception as e:
-                print(f"Error streaming music {sound_name}: {e}")
+        if apple_audio_backend is not None and send_apple("play", path=sound_file, name=sound_name,
+                                                        pitch=pitch, category=vol_key, pan=pan,
+                                                        loop=vol_key == "ambient", fade=3.0 if vol_key == "ambient" else 0.0):
+            if vol_key == "ambient":
+                active_ambient[sound_name] = pitch
             return
 
         if not MIXER_AVAILABLE:
@@ -796,6 +1344,10 @@ def play_sound_thread(sound_name, pitch=1.0, volume_key=None, pan=0.0):
         # If pitch differs from 1.0, build/reuse a pitch-shifted copy.
         play_obj = get_pitched_sound(sound_file, sound_obj, pitch)
 
+        if vol_key == "ambient":
+            # A private silent copy prevents any full-volume attack at Channel.play.
+            play_obj = pygame.mixer.Sound(buffer=play_obj.get_raw())
+            play_obj.set_volume(0.0)
         volume = get_volume(key=vol_key)
         display_volume = volume_percent_from_gain(volume)
         print(
@@ -804,31 +1356,38 @@ def play_sound_thread(sound_name, pitch=1.0, volume_key=None, pan=0.0):
             f"(mixer gain {volume:.3f}, pitch {pitch:.3f}x)"
         )
 
-        # Play and set volume per-channel (avoids mutating the cached Sound object)
+        # Channel zero stays reserved for victory cues. Track explicit channel
+        # indices so STOP still works after a cache entry has been evicted.
         with mixer_lock:
             if sound_name in ("end_excellent", "end_great", "end_good"):
-                ch = pygame.mixer.Channel(0)
-                ch.play(play_obj)
+                channel_id = 0
+            elif sound_name in ("shop_enchant1", "shop_enchant2"):
+                channel_id = 3
+            elif sound_name == "woosh_out":
+                channel_id = 4
             else:
-                ch = play_obj.play()
-                if ch is None:
-                    channel_count = pygame.mixer.get_num_channels()
-                    pygame.mixer.set_num_channels(channel_count + 1)
-                    ch = pygame.mixer.Channel(channel_count)
-                    ch.play(play_obj)
-            try:
-                if vol_key == "sfx" and spatial_audio_enabled() and pan:
-                    left = 1.0 if pan <= 0 else 1.0 - pan
-                    right = 1.0 if pan >= 0 else 1.0 + pan
-                    ch.set_volume(volume * left, volume * right)
-                else:
-                    ch.set_volume(volume)
-            except Exception:
-                # Older pygame versions may not support set_volume on channel
-                try:
-                    play_obj.set_volume(volume)
-                except Exception:
-                    pass
+                channel_id = next((index for index in range(5, pygame.mixer.get_num_channels())
+                                   if not pygame.mixer.Channel(index).get_busy()), None)
+                if channel_id is None:
+                    channel_id = pygame.mixer.get_num_channels()
+                    pygame.mixer.set_num_channels(channel_id + 1)
+            ch = pygame.mixer.Channel(channel_id)
+            # Channel.play resets channel gain; apply the requested gain afterwards.
+            ch.play(play_obj, loops=-1 if vol_key == "ambient" else 0, fade_ms=0)
+            left = 1.0 if pan <= 0 else 1.0 - pan
+            right = 1.0 if pan >= 0 else 1.0 + pan
+            if vol_key == "ambient":
+                ch.set_volume(0.0)
+                play_obj.set_volume(1.0)
+                active_ambient[sound_name] = pitch
+                ambient_fades[sound_name] = (ch, play_obj, time.monotonic())
+                start_fade_worker()
+            elif vol_key == "sfx" and spatial_audio_enabled() and pan:
+                ch.set_volume(volume * left, volume * right)
+            else:
+                ch.set_volume(volume)
+            channel_sound_names[channel_id] = sound_name
+            channel_categories[channel_id] = vol_key
 
     except Exception as e:
         print(f"An unexpected error occurred in play_sound_thread for {sound_name}: {e}")
@@ -878,28 +1437,33 @@ def handle_client(conn, addr):
             elif command.upper() == "REFRESH_AUDIO":
                 refresh_audio_settings()
 
+            elif command.upper().startswith("PREVIEW_AUDIO "):
+                preview_audio_settings(command)
+
+            elif command.upper().startswith("WARMUP_READY "):
+                parts = command.split()
+                if len(parts) == 3:
+                    threading.Thread(target=prepare_launch_audio, args=(parts[1], parts[2]), daemon=True).start()
+
+            elif command.upper().startswith("PLAY_READY "):
+                parts = command.split()
+                if len(parts) == 3:
+                    threading.Thread(target=play_ready_sound, args=(parts[1], parts[2]), daemon=True).start()
+
+            elif command.upper().startswith("CROSSFADE "):
+                parts = command.split()
+                if len(parts) == 3:
+                    try:
+                        duration = float(parts[2])
+                    except ValueError:
+                        continue
+                    threading.Thread(target=crossfade_music, args=(parts[1], duration), daemon=True).start()
+
+            elif command.upper().startswith("PRECACHE_MUSIC "):
+                threading.Thread(target=precache_music, args=(command.split(maxsplit=1)[1],), daemon=True).start()
+
             elif command.upper().startswith("PRECACHE "):
-                # cache the pitch without playing it
-                precache_name, precache_pitch = parse_sound_and_pitch(
-                    command[9:].strip()
-                )
-                if not MIXER_AVAILABLE or not precache_name:
-                    continue
-                precache_mp3 = os.path.join(SOUNDS_DIR, f"{precache_name}.mp3")
-                precache_wav = os.path.join(SOUNDS_DIR, f"{precache_name}.wav")
-                if os.path.isfile(precache_mp3):
-                    precache_file = precache_mp3
-                elif os.path.isfile(precache_wav):
-                    precache_file = precache_wav
-                else:
-                    continue
-                precache_base = load_cached_sound(precache_file)
-                if precache_base is not None:
-                    get_pitched_sound(
-                        precache_file,
-                        precache_base,
-                        precache_pitch,
-                    )
+                precache_sound(command[9:].strip())
 
             elif command.upper().startswith("STOP"):
                 if command.upper() == "STOP":
@@ -909,14 +1473,12 @@ def handle_client(conn, addr):
                         print(f"[{time.strftime('%Y-%m-%d %H:%M:%S')}] All sounds stopped.")
                     except Exception as e:
                          print(f"Unexpected error during STOP command execution: {e}")
+                elif command.upper() == "STOP AMBIENT":
+                    stop_ambient()
                 elif command.upper() == "STOP MUSIC":
                     print(f"[{time.strftime('%Y-%m-%d %H:%M:%S')}] Received STOP MUSIC command from {addr}. Stopping music streams.")
                     try:
-                        if MIXER_AVAILABLE:
-                            with mixer_lock:
-                                pygame.mixer.music.stop()
-                        else:
-                            _native_stop_music()
+                        stop_music()
                     except Exception as e:
                          print(f"Error executing pygame.mixer.music.stop(): {e}")
                 elif command.upper().startswith("STOP "):
@@ -988,28 +1550,29 @@ def handle_udp_command(command, addr=None, sock=None):
                 print(f"Warning: Failed to send PONG to {addr} via UDP: {e}")
     elif cmd_up == "REFRESH_AUDIO":
         refresh_audio_settings()
+    elif cmd_up.startswith("PREVIEW_AUDIO "):
+        preview_audio_settings(command)
+    elif cmd_up.startswith("WARMUP_READY "):
+        parts = command.split()
+        if len(parts) == 3:
+            threading.Thread(target=prepare_launch_audio, args=(parts[1], parts[2]), daemon=True).start()
+    elif cmd_up.startswith("PLAY_READY "):
+        parts = command.split()
+        if len(parts) == 3:
+            threading.Thread(target=play_ready_sound, args=(parts[1], parts[2]), daemon=True).start()
+    elif cmd_up.startswith("CROSSFADE "):
+        parts = command.split()
+        if len(parts) == 3:
+            try:
+                duration = float(parts[2])
+            except ValueError:
+                return
+            threading.Thread(target=crossfade_music, args=(parts[1], duration), daemon=True).start()
+    elif cmd_up.startswith("PRECACHE_MUSIC "):
+        threading.Thread(target=precache_music, args=(command.split(maxsplit=1)[1],), daemon=True).start()
     elif cmd_up.startswith("PRECACHE "):
-        # cache the pitch without playing it
-        precache_name, precache_pitch = parse_sound_and_pitch(
-            command[9:].strip()
-        )
-        if not MIXER_AVAILABLE or not precache_name:
-            return
-        precache_mp3 = os.path.join(SOUNDS_DIR, f"{precache_name}.mp3")
-        precache_wav = os.path.join(SOUNDS_DIR, f"{precache_name}.wav")
-        if os.path.isfile(precache_mp3):
-            precache_file = precache_mp3
-        elif os.path.isfile(precache_wav):
-            precache_file = precache_wav
-        else:
-            return
-        precache_base = load_cached_sound(precache_file)
-        if precache_base is not None:
-            get_pitched_sound(
-                precache_file,
-                precache_base,
-                precache_pitch,
-            )
+        precache_sound(command[9:].strip())
+
     elif cmd_up.startswith("STOP"):
         if cmd_up == "STOP":
             print(f"[{time.strftime('%Y-%m-%d %H:%M:%S')}] Received STOP command from {addr}. Stopping all sounds.")
@@ -1018,14 +1581,12 @@ def handle_udp_command(command, addr=None, sock=None):
                 print(f"[{time.strftime('%Y-%m-%d %H:%M:%S')}] All sounds stopped.")
             except Exception as e:
                 print(f"Error executing STOP: {e}")
+        elif cmd_up == "STOP AMBIENT":
+            stop_ambient()
         elif cmd_up == "STOP MUSIC":
             print(f"[{time.strftime('%Y-%m-%d %H:%M:%S')}] Received STOP MUSIC command from {addr}. Stopping music.")
             try:
-                if MIXER_AVAILABLE:
-                    with mixer_lock:
-                        pygame.mixer.music.stop()
-                else:
-                    _native_stop_music()
+                stop_music()
             except Exception:
                 pass
         elif cmd_up.startswith("STOP "):
@@ -1121,6 +1682,124 @@ def file_queue_listener():
         time.sleep(QUEUE_POLL_INTERVAL)
 
 
+
+@serialize_backend
+def set_external_music_playing(playing):
+    """Keep this temporary mute separate from saved and preview volumes."""
+    global external_music_playing
+    if external_music_playing == playing:
+        return
+    external_music_playing = playing
+    refresh_audio_settings(clear_preview=False)
+
+
+def watch_other_music_players():
+    """Read running macOS players; never launch them or control their playback."""
+    if sys.platform != "darwin":
+        return
+    players = (
+        ("com.spotify.client", "/Applications/Spotify.app"),
+        ("com.apple.Music", "/System/Applications/Music.app"),
+    )
+    reported_errors = set()
+    try:
+        browser_playing = browser_audio_check()
+    except (OSError, AttributeError):
+        browser_playing = lambda: False
+
+    while not shutdown_flag.is_set():
+        settings = read_audio_settings()
+        playing = False
+        if settings.get("mute_music_for_other_apps", True):
+            for app_id, app_path in players:
+                if shutdown_flag.is_set():
+                    return
+                if not os.path.isdir(app_path):
+                    continue
+                script = f'''if application id "{app_id}" is running then
+    tell application id "{app_id}"
+        return player state as text
+    end tell
+end if
+return "stopped"'''
+                try:
+                    result = subprocess.run(
+                        ["/usr/bin/osascript", "-e", script],
+                        capture_output=True, text=True, timeout=2,
+                    )
+                    if result.returncode:
+                        raise RuntimeError(result.stderr.strip())
+                    if result.stdout.strip() == "playing":
+                        playing = True
+                        break
+                except (OSError, subprocess.TimeoutExpired, RuntimeError) as error:
+                    # Permission failures must not leave the game permanently muted.
+                    if app_id not in reported_errors:
+                        print(f"[Audio] Cannot check {app_id} playback: {error}")
+                        reported_errors.add(app_id)
+
+        if not playing and settings.get("mute_music_for_other_apps", True):
+            playing = browser_playing()
+        set_external_music_playing(playing)
+        shutdown_flag.wait(1.0)
+
+
+def browser_audio_check():
+    """Build a read-only Core Audio check for browser output on macOS 14.2+."""
+    import ctypes as c
+
+    audio = c.CDLL("/System/Library/Frameworks/CoreAudio.framework/CoreAudio")
+    foundation = c.CDLL("/System/Library/Frameworks/CoreFoundation.framework/CoreFoundation")
+
+    class Address(c.Structure):
+        _fields_ = [("selector", c.c_uint32), ("scope", c.c_uint32), ("element", c.c_uint32)]
+
+    audio.AudioObjectGetPropertyDataSize.argtypes = [c.c_uint32, c.POINTER(Address), c.c_uint32, c.c_void_p, c.POINTER(c.c_uint32)]
+    audio.AudioObjectGetPropertyData.argtypes = [c.c_uint32, c.POINTER(Address), c.c_uint32, c.c_void_p, c.POINTER(c.c_uint32), c.c_void_p]
+    foundation.CFStringGetCString.argtypes = [c.c_void_p, c.c_char_p, c.c_long, c.c_uint32]
+    foundation.CFStringGetCString.restype = c.c_bool
+    foundation.CFRelease.argtypes = [c.c_void_p]
+    # Safari sends media through WebKit helpers instead of its own process.
+    browsers = ("com.apple.Safari", "com.apple.WebKit.GPU", "com.apple.WebKit.WebContent",
+                "com.google.Chrome", "org.chromium.Chromium",
+                "org.mozilla.firefox", "com.microsoft.edgemac", "com.brave.Browser",
+                "com.operasoftware.Opera", "com.vivaldi.Vivaldi", "company.thebrowser.Browser",
+                "app.zen-browser.zen", "com.kagi.kagimacOS")
+
+    def read(object_id, selector, value):
+        address = Address(int.from_bytes(selector.encode(), "big"), int.from_bytes(b"glob", "big"), 0)
+        size = c.c_uint32(c.sizeof(value))
+        return audio.AudioObjectGetPropertyData(object_id, c.byref(address), 0, None, c.byref(size), c.byref(value)) == 0
+
+    def playing():
+        # Older macOS versions simply report that this property is unavailable.
+        address = Address(int.from_bytes(b"prs#", "big"), int.from_bytes(b"glob", "big"), 0)
+        size = c.c_uint32()
+        if audio.AudioObjectGetPropertyDataSize(1, c.byref(address), 0, None, c.byref(size)):
+            return False
+        processes = (c.c_uint32 * (size.value // 4))()
+        if audio.AudioObjectGetPropertyData(1, c.byref(address), 0, None, c.byref(size), processes):
+            return False
+        for process in processes:
+            running = c.c_uint32()
+            if not read(process, "piro", running) or not running.value:
+                continue
+            bundle = c.c_void_p()
+            if not read(process, "pbid", bundle) or not bundle.value:
+                continue
+            try:
+                name = c.create_string_buffer(1024)
+                if foundation.CFStringGetCString(bundle, name, len(name), 0x08000100):
+                    app_id = name.value.decode("utf-8", errors="replace")
+                    if any(app_id == browser or app_id.startswith(browser + ".") for browser in browsers):
+                        return True
+            finally:
+                foundation.CFRelease(bundle)
+        return False
+
+    return playing
+
+
 def main():
     """Main server function."""
     # --- Initialization ---
@@ -1142,44 +1821,21 @@ def main():
     # Ensure Settings directory and volume file exist (get_volume handles this now)
     _ = get_volume() # Call once to initialize/check volume file
 
-    # Initialize the preferred SDL mixer, or macOS's native fallback.
+    # Apple mode is independent of pygame/SDL_mixer availability.
     try:
-        if not MIXER_AVAILABLE:
-            if not AFPLAY:
-                raise RuntimeError("pygame.mixer is unavailable and afplay was not found")
-            print("pygame.mixer is unavailable; using macOS afplay for audio.")
-        else:
-        # Using pre_init with smaller buffer (512) for near-instant (11ms) playback latency
-            pygame.mixer.pre_init(frequency=44100, size=-16, channels=2, buffer=512)
-            pygame.mixer.init()
-            print(f"Pygame Mixer initialized successfully.")
-            print(f"Mixer settings: {pygame.mixer.get_init()}") # Print actual settings
-        # Clear any in-memory cache on startup to avoid stale entries
-            try:
-                with sound_cache_lock:
-                    sound_cache.clear()
-                print("[Cache] Cleared sound cache on startup.")
-            except Exception as e:
-                print(f"[Cache] Warning: Could not clear sound cache: {e}")
-        # Reserve additional mixer channels to reduce "no channel" race conditions
-            try:
-                pygame.mixer.set_num_channels(32)
-                pygame.mixer.set_reserved(1) # keep victory sounds out of the reward sound pile
-                print("Mixer channels set to 32 (one reserved for victory sounds).")
-            except Exception:
-                pass
+        refresh_audio_settings()
+        if sys.platform == "darwin":
+            threading.Thread(target=watch_other_music_players, daemon=True).start()
+        if apple_audio_backend is None and not MIXER_AVAILABLE and not AFPLAY:
+            raise RuntimeError("No available audio backend")
         # Start UDP listener for fast fire-and-forget commands
         threading.Thread(target=udp_listener, daemon=True).start()
         print("UDP listener thread started.")
         # Start file-queue listener (zero-launch fast path)
         threading.Thread(target=file_queue_listener, daemon=True).start()
         print("File-queue listener thread started.")
-        # Start background preloading only for the mixer cache.
-        if MIXER_AVAILABLE:
-            threading.Thread(target=preload_sounds, daemon=True).start()
-            print("Preload thread started (caching all sounds in background).")
     except Exception as e:
-        print(f"Fatal Error: Failed to initialize Pygame Mixer: {e}")
+        print(f"Fatal Error: Failed to initialize audio: {e}")
         print("Ensure you have sound drivers installed and configured.")
         print("Also check if another application is exclusively using the sound device.")
         sys.exit(1)
@@ -1235,7 +1891,9 @@ def main():
         time.sleep(0.5)
 
         stop_all_audio()
-        if MIXER_AVAILABLE:
+        if apple_audio_backend is not None:
+            apple_audio_backend.close()
+        if MIXER_AVAILABLE and pygame.mixer.get_init():
             with mixer_lock:
                 pygame.mixer.quit()
                 pygame.quit() # Cleanly uninitialize all Pygame modules

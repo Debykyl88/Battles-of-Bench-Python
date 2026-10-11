@@ -30,6 +30,7 @@ _NEED_MORE = object()
 _IGNORED = object()
 _POSIX_MOUSE_RE = re.compile(rb"^\x1b\[<(\d+);(\d+);(\d+)([Mm])")
 _posix_input_buffer = bytearray()
+_posix_escape_started = None
 _posix_pressed_button = None
 _posix_last_click = None
 _terminal_background_color = None
@@ -853,7 +854,7 @@ else:
         _ensure_raw_mode(descriptor)
         _set_mouse_mode(mouse, hover=hover)
         _set_shortcut_mode(shortcuts)
-        global _mouse_hover_enabled
+        global _mouse_hover_enabled, _posix_escape_started
         _mouse_hover_enabled = mouse and hover
 
         queued = _queued_event(mouse)
@@ -870,6 +871,7 @@ else:
                 event = _extract_posix_event(_posix_input_buffer)
                 if event is not _NEED_MORE:
                     escape_deadline = None
+                    _posix_escape_started = None
                     if event is _IGNORED:
                         continue
                     if isinstance(event, dict) and (not mouse or (event.get("event") == "move" and not _mouse_hover_enabled)):
@@ -877,21 +879,27 @@ else:
                     return event
 
                 now = time.monotonic()
-                if _posix_input_buffer[:1] == b"\x1b":
-                    if escape_deadline is None:
-                        escape_deadline = now + 0.03
-                    elif now >= escape_deadline:
+                if _posix_input_buffer == b"\x1b":
+                    # A lone Escape needs a short grace period, including across
+                    # nonblocking polls: it may be the first byte of a report.
+                    if _posix_escape_started is None:
+                        _posix_escape_started = now
+                    escape_deadline = _posix_escape_started + 0.03
+                    if now >= escape_deadline:
                         del _posix_input_buffer[0]
+                        _posix_escape_started = None
                         return "esc"
+                else:
+                    # Once a sequence prefix has arrived, wait for its ending.
+                    # Removing ESC would expose mouse coordinates as key presses.
+                    escape_deadline = None
+                    _posix_escape_started = None
 
                 if (
                     deadline is not None
                     and now >= deadline
                     and not immediate_poll_pending
                 ):
-                    if _posix_input_buffer[:1] == b"\x1b":
-                        del _posix_input_buffer[0]
-                        return "esc"
                     return "TIMEOUT"
 
                 waits = []

@@ -1,6 +1,4 @@
-*.wav
-*.mp3
-copilot-instructions.md
+# Python bytecode, environments, and tool caches
 __pycache__/
 *.pyc
 *.pyo
@@ -8,32 +6,54 @@ __pycache__/
 venv/
 .env/
 .venv/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.tox/
+.nox/
+
+# Coverage and packaging output
+.coverage
+.coverage.*
+coverage.xml
+htmlcov/
+*.egg-info/
+.eggs/
+dist/
+build/
+
+# Local editor and operating-system files
+.vscode/
+.idea/
+.DS_Store
 Thumbs.db
 Desktop.ini
 desktop.ini
-debug.log
-latest.log
-.vscode/
-.idea/
+
+# Logs, temporary files, and local secrets
 *.log
 *.tmp
-dist/
-build/
-.DS_Store
 .env
+.env.*
+!.env.example
 config.secret.json
+copilot-instructions.md
 symbols.txt
+
+# Runtime queues, setup state, profiles, and backups
+/General/Temp/
 Backup/
 screensetup.txt
-General/screensetup.txt
 setup.txt
-General/setup.txt
 *.bak
-Docs/
-desktop.ini
-tests/
-run.command
-Scripts/tests/
-Scripts/tests/*.py
 Settings/Backups/
 main_backup.py
+Profiles/
+
+# Documentation
+/Docs/
+*.md
+
+# Audio assets retain the project's existing ignore policy
+*.wav
+*.mp3

@@ -71,11 +71,8 @@ def volume_slider_parts(item, value):
     return "─" * position, "●", "─" * (steps - position), label
 
 
-def boolean_slider_parts(value):
-    """Return a compact three-position-looking toggle for a boolean value."""
-    if value:
-        return "──", "●", "", "On"
-    return "", "●", "──", "Off"
+
+
 
 
 def setting_is_off(item, value):
@@ -148,7 +145,9 @@ def format_setting_value(item, value):
 
 
 class SettingEditor:
-    def __init__(self):
+    def __init__(self, preview=None):
+        self.preview = preview
+        self._previewed = False
         self.active = False
         self.item = None
         self.owner = None
@@ -157,6 +156,7 @@ class SettingEditor:
         self.message = ""
 
     def clear(self):
+        self._finish_preview()
         self.active = False
         self.item = None
         self.owner = None
@@ -168,7 +168,7 @@ class SettingEditor:
         if item["type"] == "action":
             return "ignored"
         if item.get("disabled"):
-            self.message = "This option is not implemented yet."
+            self.message = "Coming soon!"
             return "disabled"
         if getattr(owner, "setting_is_locked", lambda attr: False)(item["attr"]):
             self.message = getattr(
@@ -184,19 +184,32 @@ class SettingEditor:
         self.value = getattr(owner, item["attr"])
         self.original_value = self.value
         if item["type"] == "keybind":
-            self.message = "Press a new key. Escape cancels."
-        elif item["type"] == "bool":
-            self.message = "Press Enter to toggle. Escape cancels."
-        elif item["type"] == "choice":
-            self.message = "Use left/right, then Enter to save or Escape to cancel."
+            self.message = "Press a key. Esc cancels."
         else:
-            self.message = "Use left/right, then Enter to save or Escape to cancel."
+            self.message = ""
         return "focused"
+
+    def set_value(self, value):
+        """Change an edit without saving; volume changes can preview live."""
+        if not self.active or value == self.value:
+            return False
+        self.value = value
+        self.message = ""
+        if self.preview is not None and self.item.get("display") == "volume":
+            self._previewed = True
+            self.preview(self.item, value)
+        return True
+
+    def _finish_preview(self):
+        if self._previewed:
+            self._previewed = False
+            self.preview(self.item, None)
 
     def cancel(self):
         if not self.active:
             return "ignored"
         self.active = False
+        self._finish_preview()
         self.message = "Changes discarded."
         return "cancelled"
 
@@ -205,11 +218,13 @@ class SettingEditor:
             return "ignored"
         if getattr(self.owner, "setting_is_locked", lambda attr: False)(self.item["attr"]):
             self.active = False
+            self._finish_preview()
             self.message = self.owner.setting_lock_message(self.item["attr"])
             return "locked"
         setattr(self.owner, self.item["attr"], self.value)
         self.owner.save()
         self.active = False
+        self._finish_preview()
         self.message = ""
         return "saved"
 
@@ -271,6 +286,11 @@ class SettingEditor:
         if key_name == "esc":
             return self.cancel()
 
+        # Back keeps a non-keybinding edit, just like Enter. When rebinding a
+        # key, B/Q above still mean the actual key being assigned.
+        if key_name == str(getattr(self.owner, "back", "b")).lower():
+            key_name = "enter"
+
         if setting_type == "bool":
             if key_name not in ("enter", "space"):
                 return "ignored"
@@ -299,8 +319,7 @@ class SettingEditor:
             except ValueError:
                 current_index = 0
             new_index = (current_index + direction) % len(choices)
-            self.value = choices[new_index]
-            self.message = "Press Enter to save or Escape to cancel."
+            self.set_value(choices[new_index])
             return "changed"
 
         if setting_type == "slider":
@@ -324,8 +343,7 @@ class SettingEditor:
                 new_value = round(new_value, decimals)
             if new_value == self.value:
                 return "ignored"
-            self.value = new_value
-            self.message = "Press Enter to save or Escape to cancel."
+            self.set_value(new_value)
             return "changed"
 
         self.message = f"Unsupported setting type: {setting_type}."

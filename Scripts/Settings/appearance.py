@@ -9,15 +9,6 @@ SETTINGS = [
         "accepted": ['Full', 'Compact'],
     },
     {
-        "name": "Display enemy health as...",
-        "attr": "battle_health_display",
-        "type": "choice",
-        "choices": ['Number', 'Bar', 'Both number and bar'],
-        "default": "Both number and bar",
-        "description": "Choose how enemy health is shown during battles.",
-        "accepted": ['Number', 'Bar', 'Both number and bar'],
-    },
-    {
         "name": "Menu background decoration",
         "attr": "menu_background_decoration",
         "type": "bool",
