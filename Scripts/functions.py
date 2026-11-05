@@ -37,7 +37,7 @@ RGB="[38;2;"
 
 version=2
 
-subversion=1
+subversion=0
 
 subberversion=0
 
