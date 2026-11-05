@@ -1,9 +1,0 @@
-stop
-WARMUP_READY night_3 a1a628f6e92e4e6bdd05e1cbb8c92dea
-@ambient,0.00|ambience_1
-night_1
-PLAY_READY woosh_out 52a03ed707f784eb6635571cc1d9dc76
-PLAY_READY shop_enchant2 be69ea20c1d34cadc121a18ffdcdab56
-CROSSFADE night_3 0.900
-map_switch2
-woosh
