@@ -1,13 +1,16 @@
 {
-    "dust": 25,
+    "color_choice": 0,
+    "custom_color": 10148963,
+    "dust": 132,
     "gems": 0,
-    "level": 100,
-    "money": 41371,
+    "healing_potions": 100,
+    "level": 10,
+    "money": 37025,
     "skill_main": 1,
     "skill_skill": 1,
     "skill_ult": 1,
     "skill_talent": 1,
-    "xp": 834,
-    "xpneeded": 454,
+    "xp": 0,
+    "xpneeded": 156,
     "tryd": 0
 }

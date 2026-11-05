@@ -1,1 +1,1 @@
-axe;;03;;The Disconnector;;11;;101;;54.0;;Strength;;9;;Loading description...;;0.040;;No ability.;;0;;0
+bow;;0d;;The Melter;;25;;127;;100;;Health;;25;;The bow of mass destruction. Not joking.;;0.045;;Keen Edge;;0;;0

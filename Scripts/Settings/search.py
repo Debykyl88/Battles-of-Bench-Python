@@ -22,7 +22,7 @@ SEARCH_TERMS = {
     "flipboard_animations": "flipboard flipping flip letters scramble scrambler changing text animation typewriter",
     "animation_speed": "animation animations speed fast faster slow slower multiplier playback timing 0.5x 1x 2x",
     "menu_transitions": "transition transitions screen wipe fade menu switching movement",
-    "disable_startup_animation": "skip startup boot intro opening launch animation start faster",
+    "disable_startup_animation": "skip profile selection load active latest current save profile launch menu",
     # sound and music
     "master": "master volume loudness all overall audio sound quiet louder softer",
     "disable_audio_completely": "mute silent silence disable audio off all sound music",
@@ -54,7 +54,7 @@ SEARCH_TERMS = {
     # inventory
     "sort_items_automatically": "sort sorting auto automatically organize organise inventory bag equipment items",
     "inventory_sorting": "sort by criteria order inventory bag rarity name level sorting",
-    "inventory_sort_order": "ascending descending highest lowest first order a to z alphabetical rarity levels",
+    "inventory_sort_order": "ascending descending 1 to 100 100 to 1 a z alphabetical rarity levels",
     "remember_last_inventory_selection": "remember last selected selection item inventory bag position cursor session",
     "compare_equipped_item": "compare comparison equipped wearing gear better worse upgrade equipment inventory",
     "weapon_comparison_metric": "weapon compare comparison metric damage average critical crit normal dps",
@@ -65,9 +65,6 @@ SEARCH_TERMS = {
     "menu_down": "down arrow navigation menu movement key keyboard binding",
     "menu_left": "left arrow navigation menu movement key keyboard binding",
     "menu_right": "right arrow navigation menu movement key keyboard binding",
-    "open_inventory": "open inventory bag backpack equipment shortcut key keyboard",
-    "open_character": "open character player profile stats attributes shortcut key keyboard",
-    "open_settings": "open settings options preferences configuration shortcut key keyboard",
     # saves and developer tools
     "backup_count": "backup backups count keep automatic autosave snapshots recovery retention limit restore save data",
     "manual_backup": "backup now manual permanent named name snapshot create save archive zip recovery restore",

@@ -18,7 +18,7 @@ def levelup():
     # don't overflow :c
     from Scripts.Screens.main_menu import mainmenu
     from Scripts.functions import (
-        animation_sleep, background_blocks, bignumber, bold, center, cls, game, player, reset,
+        animation_sleep, animations_enabled, background_blocks, bignumber, bold, center, cls, game, player, reset,
         rgb, screen_wipe, sound, x2, x3, x4, x5, x7, x8, x9, xa, xb, xbf, xc, xd, xe, xf,
         xlorange, xlred, xlyellow,
     )
@@ -63,8 +63,11 @@ def levelup():
     for req_level, color in thresholds:
         if player.level >= req_level:
             player.color = color
-    sound("celebration")
+    sound("craft1")
     sound("swish")
+    if animations_enabled():
+        import time
+        time.sleep(0.3)
     screen_wipe("center", 15)
     cls()
     delay = 0.05

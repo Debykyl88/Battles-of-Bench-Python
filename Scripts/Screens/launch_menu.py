@@ -1,5 +1,5 @@
-"""Animated launch menu and existing profile selection/control flows."""
 from Scripts.console_input import key
+from datetime import datetime
 import math
 import random
 import re
@@ -9,7 +9,22 @@ import time
 import unicodedata
 
 
-# Your title for returning from House. Keep imports quiet.
+TITLE_THEME_COLORS = {
+    "day": ((122, 195, 230), (75, 122, 169)),
+    "dusk": ((221, 153, 205), (104, 64, 129)),
+    "night": ((192, 129, 235), (79, 48, 105)),
+}
+
+
+STARTUP_TITLE_LINES = (
+    f"\033[0;34m▄▄▄▄▄\033[0;37m   \033[0;34m▄▄▄▄▄\033[0;37m \033[0;34m▄▄▄▄▄▄▄\033[0;37m \033[0;34m▄▄▄▄▄▄▄\033[0;37m \033[0;34m▄▄▄\033[0;37m     \033[0;34m▄▄▄▄▄\033[0;37m  \033[0;34m▄▄▄▄▄\033[0;37m       \033[0;34m▄▄▄▄▄\033[0;37m  \033[0;34m▄▄▄▄▄\033[0;37m      \033[0;34m▄▄▄▄▄\033[0;37m   \033[0;34m▄▄▄▄▄\033[0;37m  \033[0;34m▄▄▄▄▄\033[0;37m  \033[0;34m▄▄▄▄▄\033[0;37m \033[0;34m▄▄▄▄▄▄\033[0m",
+    f"\033[0;94;44m░\033[0;97m█\033[0;97;44m▀▀▄\033[0;94;44m░\033[0;37m \033[0;94;44m░\033[0;97;44m▄▀▀█\033[0;94;44m░\033[0;37m \033[0;94;44m░\033[0;97;44m▀▀\033[0;97m█\033[0;97;44m▀▀\033[0;94;44m░\033[0;37m \033[0;94;44m░\033[0;97;44m▀▀\033[0;97m█\033[0;97;44m▀▀\033[0;94;44m░\033[0;37m \033[0;94;44m░\033[0;97;44m█\033[0;94;44m░\033[0;37m    \033[0;94;44m▒\033[0;97;44m▄▀▀▀\033[0;94;44m░\033[0;37m \033[0;94;44m░\033[0;97;44m▄▀▀▀\033[0;94;44m░\033[0;37m      \033[0;94;44m░\033[0;97;44m▄▀▀█\033[0;94;44m░\033[0;37m \033[0;94;44m░\033[0;97;44m▄▀▀▀\033[0;94;44m░\033[0;37m      \033[0;94;44m░\033[0;97m█\033[0;97;44m▀▀▄\033[0;94;44m░\033[0;37m \033[0;94;44m▒\033[0;97;44m▄▀▀▀\033[0;94;44m░\033[0;37m \033[0;94;44m░\033[0;97;44m▄▀▀█\033[0;94;44m░\033[0;37m \033[0;94;44m▒\033[0;97;44m▄▀▀▀\033[0;94;44m░\033[0;37m \033[0;94;44m░\033[0;97m█\033[0;94;44m░░\033[0;97;44m█\033[0;94;44m░\033[0m",
+    f"\033[0;94;44m▒\033[0;97;44m█▀▀▄\033[0;94m▄\033[0;37m \033[0;94;44m▒\033[0;97;44m█▄▄█\033[0;94;44m▒\033[0;37m   \033[0;94;44m▒\033[0;97m█\033[0;94;44m▒\033[0;37m     \033[0;94;44m▒\033[0;97m█\033[0;94;44m▒\033[0;37m   \033[0;94;44m▒\033[0;97;44m█\033[0;94;44m▒\033[0;37m    \033[0;94;44m▓\033[0;97;44m█▀▀\033[0;94;44m▒\033[0;37m  \033[0;94;44m▒\033[0;97;44m▀▀▀█\033[0;94;44m▒\033[0;37m      \033[0;94;44m▒\033[0;97;44m█\033[0;94;44m░▒\033[0;97;44m█\033[0;94;44m▒\033[0;37m \033[0;94;44m▒\033[0;97;44m█▀▀\033[0;94;44m▒\033[0;37m       \033[0;94;44m▒\033[0;97;44m█▀▀▄\033[0;94m▄\033[0;37m \033[0;94;44m▓\033[0;97;44m█▀▀\033[0;94;44m▒\033[0;37m  \033[0;94;44m▒\033[0;97;44m█\033[0;94;44m░▒\033[0;97;44m█\033[0;94;44m▒\033[0;37m \033[0;94;44m▓\033[0;97;44m█\033[0;94;44m▓\033[0;37m    \033[0;94;44m▒\033[0;97;44m█▀▀█\033[0;94;44m▒\033[0m",
+    f"\033[0;94;44m▓\033[0;97;44m█▄▄▀\033[0;94;44m▓\033[0;37m \033[0;94;44m▓\033[0;97;44m█\033[0;94;44m▒▓\033[0;97;44m█\033[0;94;44m▓\033[0;37m   \033[0;94;44m▓\033[0;97m█\033[0;94;44m▓\033[0;37m     \033[0;94;44m▓\033[0;97m█\033[0;94;44m▓\033[0;37m   \033[0;94;44m▓\033[0;97;44m█▄▄▄\033[0;94;44m▒\033[0;37m \033[0;94;44m█\033[0;97;44m█▄▄▄\033[0;94;44m▓\033[0;37m \033[0;94;44m▓\033[0;97;44m█▄▄▀\033[0;94;44m▓\033[0;37m      \033[0;94;44m▓\033[0;97;44m█▄▄▀\033[0;94;44m▓\033[0;37m \033[0;94;44m▓\033[0;97;44m█\033[0;94;44m▒\033[0;37m         \033[0;94;44m▓\033[0;97;44m█▄▄▀\033[0;94;44m▓\033[0;37m \033[0;94;44m█\033[0;97;44m█▄▄▄\033[0;94;44m▓\033[0;37m \033[0;94;44m▓\033[0;97;44m█\033[0;94;44m▒▓\033[0;97;44m█\033[0;94;44m▓\033[0;37m \033[0;94;44m█\033[0;97m█\033[0;97;44m▄▄▄\033[0;94;44m▓\033[0;37m \033[0;94;44m▓\033[0;97;44m█\033[0;94;44m▒▓\033[0;97;44m█\033[0;94;44m▓\033[0m",
+    f"\033[0;94m▀▀▀▀▀\033[0;37m  \033[0;94m▀▀▀▀▀▀\033[0;37m   \033[0;94m▀▀▀\033[0;37m     \033[0;94m▀▀▀\033[0;37m   \033[0;94m▀▀▀▀▀▀\033[0;37m \033[0;94m▀▀▀▀▀▀\033[0;37m \033[0;94m▀▀▀▀▀\033[0;37m       \033[0;94m▀▀▀▀▀\033[0;37m  \033[0;94m▀▀▀\033[0;37m         \033[0;94m▀▀▀▀▀\033[0;37m  \033[0;94m▀▀▀▀▀▀\033[0;37m \033[0;94m▀▀▀▀▀▀\033[0;37m \033[0;94m▀▀▀▀▀▀\033[0;37m \033[0;94m▀▀▀▀▀▀\033[0m",
+)
+
+
 PROFILE_TITLE_LINES = (
     "\033[0;37m \033[0;34m▄▄▄▄▄\033[0;37m  \033[0;34m▄▄▄▄▄\033[0;37m \033[0;34m▄▄▄\033[0;37m     \033[0;34m▄▄▄▄▄\033[0;37m  \033[0;34m▄▄▄▄▄\033[0;37m \033[0;34m▄▄▄▄▄▄▄\033[0;37m       \033[0;34m▄▄▄▄▄\033[0;37m      \033[0;34m▄▄▄▄▄\033[0;37m  \033[0;34m▄▄▄▄▄\033[0;37m   \033[0;34m▄▄▄▄▄\033[0;37m  \033[0;34m▄▄▄▄▄\033[0;37m \033[0;34m▄▄▄▄▄\033[0;37m \033[0;34m▄▄▄\033[0;37m     \033[0;34m▄▄▄▄▄\033[0m",
     "\033[0;94;44m░\033[0;97;44m▄▀▀▀\033[0;94;44m░\033[0;37m \033[0;94;44m▒\033[0;97;44m▄▀▀▀\033[0;94;44m░\033[0;37m \033[0;94;44m░\033[0;97;44m█\033[0;94;44m░\033[0;37m    \033[0;94;44m▒\033[0;97;44m▄▀▀▀\033[0;94;44m░\033[0;37m \033[0;94;44m▒\033[0;97;44m▄▀▀▀\033[0;94;44m░\033[0;37m \033[0;94;44m░\033[0;97;44m▀▀\033[0;97m█\033[0;97;44m▀▀\033[0;94;44m░\033[0;37m      \033[0;94;44m░\033[0;97;44m▄▀▀█\033[0;94;44m░\033[0;37m      \033[0;94;44m░\033[0;97m█\033[0;97;44m▀▀▄\033[0;94;44m░\033[0;37m \033[0;94;44m░\033[0;97m█\033[0;97;44m▀▀▄\033[0;94;44m░\033[0;37m \033[0;94;44m░\033[0;97;44m▄▀▀█\033[0;94;44m░\033[0;37m \033[0;94;44m░\033[0;97;44m▄▀▀▀\033[0;94;44m░\033[0;37m \033[0;94;44m \033[0;97;44m▀█▀\033[0;94;44m░\033[0;37m \033[0;94;44m░\033[0;97;44m█\033[0;94;44m░\033[0;37m    \033[0;94;44m▒\033[0;97;44m▄▀▀▀\033[0;94;44m░\033[0m",
@@ -17,6 +32,38 @@ PROFILE_TITLE_LINES = (
     "\033[0;94;44m▓\033[0;97;44m█▄▄▀\033[0;94;44m▓\033[0;37m \033[0;94;44m█\033[0;97;44m█▄▄▄\033[0;94;44m▓\033[0;37m \033[0;94;44m▓\033[0;97;44m█▄▄▄\033[0;94;44m▒\033[0;37m \033[0;94;44m█\033[0;97;44m█▄▄▄\033[0;94;44m▓\033[0;37m \033[0;94;44m█\033[0;97m█\033[0;97;44m▄▄▄\033[0;94;44m▓\033[0;37m   \033[0;94;44m▓\033[0;97m█\033[0;94;44m▓\033[0;37m        \033[0;94;44m▓\033[0;97;44m█\033[0;94;44m▒▓\033[0;97;44m█\033[0;94;44m▓\033[0;37m      \033[0;94;44m▓\033[0;97;44m█\033[0;94;44m▓\033[0;37m    \033[0;94;44m▓\033[0;97;44m█\033[0;94;44m▓▓\033[0;97m█\033[0;94;44m▓\033[0;37m \033[0;94;44m▓\033[0;97;44m█▄▄▀\033[0;94;44m▓\033[0;37m \033[0;94;44m▓\033[0;97;44m█\033[0;94;44m▒\033[0;37m    \033[0;94;44m▒\033[0;97;44m▄█▄\033[0;94;44m▒\033[0;37m \033[0;94;44m▓\033[0;97;44m█▄▄▄\033[0;94;44m▒\033[0;37m \033[0;94;44m█\033[0;97;44m█▄▄▄\033[0;94;44m▓\033[0m",
     "\033[0;94m▀▀▀▀▀\033[0;37m  \033[0;94m▀▀▀▀▀▀\033[0;37m \033[0;94m▀▀▀▀▀▀\033[0;37m \033[0;94m▀▀▀▀▀▀\033[0;37m \033[0;94m▀▀▀▀▀▀\033[0;37m   \033[0;94m▀▀▀\033[0;37m        \033[0;94m▀▀▀▀▀▀\033[0;37m      \033[0;94m▀▀▀\033[0;37m    \033[0;94m▀▀▀▀▀▀\033[0;37m \033[0;94m▀▀▀▀▀\033[0;37m  \033[0;94m▀▀▀\033[0;37m    \033[0;94m▀▀▀▀▀\033[0;37m \033[0;94m▀▀▀▀▀▀\033[0;37m \033[0;94m▀▀▀▀▀▀\033[0m",
 )
+
+
+def profile_menu_period(now=None):
+    try:
+        hour = (datetime.now() if now is None else now).hour
+    except (AttributeError, OSError, OverflowError, TypeError, ValueError):
+        return "day"
+    if isinstance(hour, bool) or not isinstance(hour, int) or not 0 <= hour < 24:
+        return "day"
+    if hour >= 18 or hour < 7:
+        return "night"
+    if hour < 8 or hour >= 17:
+        return "dusk"
+    return "day"
+
+
+def profile_menu_theme():
+    from Scripts import functions
+
+    settings = getattr(functions, "setting", None)
+    preference = getattr(settings, "profile_menu_theme", "Automatic")
+    if isinstance(preference, str) and preference.lower() in TITLE_THEME_COLORS:
+        return preference.lower()
+    period = profile_menu_period()
+    if period in TITLE_THEME_COLORS:
+        return period
+    else:
+        return 'day'
+
+
+def profile_title_colors(period=None):
+    return TITLE_THEME_COLORS.get(period or profile_menu_theme(), TITLE_THEME_COLORS["day"])
 
 
 def launch_menu():
@@ -30,7 +77,15 @@ def launch_menu():
     )
 
 
-    # prepare the launch menu
+    # keep the same theme while this menu is open.
+    period = profile_menu_theme()
+    # prepare the selected theme.
+    aquarium = None
+    if period == "night":  # 18:00–07:00
+        pass
+    elif period in ("day", "dusk"):
+        from Scripts.Screens.aquarium import Aquarium
+
     from_house = getattr(game, "house_to_profiles", False)
     game.house_to_profiles = False
     wipe_from_house = from_house and animations_enabled() and setting.effective_setting("menu_transitions")
@@ -42,34 +97,59 @@ def launch_menu():
     if not from_house:
         sound("stop")
     upcoming_music = random.choice(["night_3", "night_2", "night_4"])
+    menu_music = {"day": "day1", "dusk": "dusk1", "night": "night_1"}[period]
+    if period in ('day', 'dusk'):
+        warmup_music = menu_music
+    else:
+        warmup_music = upcoming_music
     if from_house:
-        # The menu should appear immediately; prepare music in the background.
+
+        sound(f"PRECACHE_MUSIC {warmup_music}")
+    else:
+        sound(f"WARMUP {warmup_music}", wait=True)
+    if period in ("day", "dusk"):
+        # keep the destination music ready while the aquarium track plays.
         sound(f"PRECACHE_MUSIC {upcoming_music}")
+    if period in ("day", "dusk"):
+        sound("STOP AMBIENT")
     else:
-        sound(f"WARMUP {upcoming_music}", wait=True)
-    sound("ambience_1", channel="ambient")
-    if from_house:
-        sound("CROSSFADE night_1 0.8")
-    else:
-        sound("night_1")
+        sound("ambience_1", channel="ambient")
+    if period == "night":
+        if from_house:
+            sound(f"CROSSFADE {menu_music} 0.8")
+        else:
+            sound(menu_music)
+
+    active_profile = profile_list[selected_profile]
+    if (not from_house and setting.effective_setting("disable_startup_animation")
+            and active_profile["occupied"] and not active_profile["error"]):
+        profiles.activate(selected_profile + 1)
+        player.load()
+        player.name = read("General/playername", default="Player")
+        for equipped in (item, armor, head, fragment, fragment_bracelet,
+                         fragment_necklace, fragment_ring):
+            _clear_object(equipped)
+        setting.inventory_last_selections.clear()
+        game.house_music = upcoming_music
+        if period in ("day", "dusk"):
+            sound("ambience_underwater", channel="ambient")
+        game.circle_transition_to_mainmenu = True
+        game.goto = mainmenu
+        return
+
     terminal = shutil.get_terminal_size(fallback=(126, 36))
     columns = terminal.columns
     animate = animations_enabled()
     rate = max(0.1, animation_rate())
     title_row = max(1, min(2, terminal.lines - 34))
-    title_lines = (
-        f"\033[0;34m▄▄▄▄▄\033[0;37m   \033[0;34m▄▄▄▄▄\033[0;37m \033[0;34m▄▄▄▄▄▄▄\033[0;37m \033[0;34m▄▄▄▄▄▄▄\033[0;37m \033[0;34m▄▄▄\033[0;37m     \033[0;34m▄▄▄▄▄\033[0;37m  \033[0;34m▄▄▄▄▄\033[0;37m       \033[0;34m▄▄▄▄▄\033[0;37m  \033[0;34m▄▄▄▄▄\033[0;37m      \033[0;34m▄▄▄▄▄\033[0;37m   \033[0;34m▄▄▄▄▄\033[0;37m  \033[0;34m▄▄▄▄▄\033[0;37m  \033[0;34m▄▄▄▄▄\033[0;37m \033[0;34m▄▄▄▄▄▄\033[0m",
-        f"\033[0;94;44m░\033[0;97m█\033[0;97;44m▀▀▄\033[0;94;44m░\033[0;37m \033[0;94;44m░\033[0;97;44m▄▀▀█\033[0;94;44m░\033[0;37m \033[0;94;44m░\033[0;97;44m▀▀\033[0;97m█\033[0;97;44m▀▀\033[0;94;44m░\033[0;37m \033[0;94;44m░\033[0;97;44m▀▀\033[0;97m█\033[0;97;44m▀▀\033[0;94;44m░\033[0;37m \033[0;94;44m░\033[0;97;44m█\033[0;94;44m░\033[0;37m    \033[0;94;44m▒\033[0;97;44m▄▀▀▀\033[0;94;44m░\033[0;37m \033[0;94;44m░\033[0;97;44m▄▀▀▀\033[0;94;44m░\033[0;37m      \033[0;94;44m░\033[0;97;44m▄▀▀█\033[0;94;44m░\033[0;37m \033[0;94;44m░\033[0;97;44m▄▀▀▀\033[0;94;44m░\033[0;37m      \033[0;94;44m░\033[0;97m█\033[0;97;44m▀▀▄\033[0;94;44m░\033[0;37m \033[0;94;44m▒\033[0;97;44m▄▀▀▀\033[0;94;44m░\033[0;37m \033[0;94;44m░\033[0;97;44m▄▀▀█\033[0;94;44m░\033[0;37m \033[0;94;44m▒\033[0;97;44m▄▀▀▀\033[0;94;44m░\033[0;37m \033[0;94;44m░\033[0;97m█\033[0;94;44m░░\033[0;97;44m█\033[0;94;44m░\033[0m",
-        f"\033[0;94;44m▒\033[0;97;44m█▀▀▄\033[0;94m▄\033[0;37m \033[0;94;44m▒\033[0;97;44m█▄▄█\033[0;94;44m▒\033[0;37m   \033[0;94;44m▒\033[0;97m█\033[0;94;44m▒\033[0;37m     \033[0;94;44m▒\033[0;97m█\033[0;94;44m▒\033[0;37m   \033[0;94;44m▒\033[0;97;44m█\033[0;94;44m▒\033[0;37m    \033[0;94;44m▓\033[0;97;44m█▀▀\033[0;94;44m▒\033[0;37m  \033[0;94;44m▒\033[0;97;44m▀▀▀█\033[0;94;44m▒\033[0;37m      \033[0;94;44m▒\033[0;97;44m█\033[0;94;44m░▒\033[0;97;44m█\033[0;94;44m▒\033[0;37m \033[0;94;44m▒\033[0;97;44m█▀▀\033[0;94;44m▒\033[0;37m       \033[0;94;44m▒\033[0;97;44m█▀▀▄\033[0;94m▄\033[0;37m \033[0;94;44m▓\033[0;97;44m█▀▀\033[0;94;44m▒\033[0;37m  \033[0;94;44m▒\033[0;97;44m█\033[0;94;44m░▒\033[0;97;44m█\033[0;94;44m▒\033[0;37m \033[0;94;44m▓\033[0;97;44m█\033[0;94;44m▓\033[0;37m    \033[0;94;44m▒\033[0;97;44m█▀▀█\033[0;94;44m▒\033[0m",
-        f"\033[0;94;44m▓\033[0;97;44m█▄▄▀\033[0;94;44m▓\033[0;37m \033[0;94;44m▓\033[0;97;44m█\033[0;94;44m▒▓\033[0;97;44m█\033[0;94;44m▓\033[0;37m   \033[0;94;44m▓\033[0;97m█\033[0;94;44m▓\033[0;37m     \033[0;94;44m▓\033[0;97m█\033[0;94;44m▓\033[0;37m   \033[0;94;44m▓\033[0;97;44m█▄▄▄\033[0;94;44m▒\033[0;37m \033[0;94;44m█\033[0;97;44m█▄▄▄\033[0;94;44m▓\033[0;37m \033[0;94;44m▓\033[0;97;44m█▄▄▀\033[0;94;44m▓\033[0;37m      \033[0;94;44m▓\033[0;97;44m█▄▄▀\033[0;94;44m▓\033[0;37m \033[0;94;44m▓\033[0;97;44m█\033[0;94;44m▒\033[0;37m         \033[0;94;44m▓\033[0;97;44m█▄▄▀\033[0;94;44m▓\033[0;37m \033[0;94;44m█\033[0;97;44m█▄▄▄\033[0;94;44m▓\033[0;37m \033[0;94;44m▓\033[0;97;44m█\033[0;94;44m▒▓\033[0;97;44m█\033[0;94;44m▓\033[0;37m \033[0;94;44m█\033[0;97m█\033[0;97;44m▄▄▄\033[0;94;44m▓\033[0;37m \033[0;94;44m▓\033[0;97;44m█\033[0;94;44m▒▓\033[0;97;44m█\033[0;94;44m▓\033[0m",
-        f"\033[0;94m▀▀▀▀▀\033[0;37m  \033[0;94m▀▀▀▀▀▀\033[0;37m   \033[0;94m▀▀▀\033[0;37m     \033[0;94m▀▀▀\033[0;37m   \033[0;94m▀▀▀▀▀▀\033[0;37m \033[0;94m▀▀▀▀▀▀\033[0;37m \033[0;94m▀▀▀▀▀\033[0;37m       \033[0;94m▀▀▀▀▀\033[0;37m  \033[0;94m▀▀▀\033[0;37m         \033[0;94m▀▀▀▀▀\033[0;37m  \033[0;94m▀▀▀▀▀▀\033[0;37m \033[0;94m▀▀▀▀▀▀\033[0;37m \033[0;94m▀▀▀▀▀▀\033[0;37m \033[0;94m▀▀▀▀▀▀\033[0m",
-    )
+    title_lines = STARTUP_TITLE_LINES
     if from_house:
         title_lines = PROFILE_TITLE_LINES
 
-    # Use the same RGB blues for initial drawing and the cursor glow.
-    title_sgr = {0: "", 34: rgb(122, 195, 230), 94: rgb(122, 195, 230),
-                 37: rgb(193, 193, 193), 97: rgb(242, 242, 242), 44: rgback(75, 122, 169)}
+
+    title_accent, title_background = profile_title_colors(period)
+    title_sgr = {0: "", 34: rgb(*title_accent), 94: rgb(*title_accent),
+                 37: rgb(193, 193, 193), 97: rgb(242, 242, 242), 44: rgback(*title_background)}
     title_lines = tuple(re.sub(r"\x1b\[([0-9;]*)m",
                         lambda match: "\033[0m" + "".join(title_sgr.get(int(code or 0), "")
                                                        for code in match.group(1).split(";")), line)
@@ -79,7 +159,7 @@ def launch_menu():
     for row, line in enumerate(title_lines, title_row):
         if not animate:
             print(f"\033[{row};1H" + title_padding + line, end="")
-    frame_row = title_row + len(title_lines) + 1  # One blank row after the title.
+    frame_row = title_row + len(title_lines) + 1
     aurora_art = r'''
 
   ` : | | | |:  ||  :     `  :  |  |+|: | : : :|   .        `              .
@@ -107,16 +187,24 @@ def launch_menu():
 
 '''
     lines = aurora_art.strip("\n").splitlines()
+    if period in ("day", "dusk"):
+        # preserve the night frame dimensions and every control position.
+        width = max(len(line) for line in lines)
+        aquarium = Aquarium(width + 2, len(lines), theme=period)
+        new_lines = []
+        for listed__ in lines:
+            new_lines.append(' ' * width)
+        lines = new_lines
     ground_start = len(lines) - 3
-    aurora = {
-        (row, col)
-        for row, line in enumerate(lines[:ground_start])
-        for col, char in enumerate(line)
-        if char in "|:!"
-    }
-    # Follow punctuation that continues a strand; isolated dots remain stars.
+    new_aurora = set()
+    for (listed_row, listed_line) in enumerate(lines[:ground_start]):
+        for (listed_col, listed_char) in enumerate(listed_line):
+            if listed_char in '|:!':
+                new_aurora.add((listed_row, listed_col))
+    aurora = new_aurora
+
     pending = list(aurora)
-    # handle menu input
+
     while pending:
         row, col = pending.pop()
         for next_row in range(max(0, row - 1), min(ground_start, row + 2)):
@@ -127,11 +215,13 @@ def launch_menu():
                     pending.append(point)
 
     palette = ((170, 119, 235), (94, 191, 233), (69, 224, 177), (154, 242, 164))
+    if aquarium is not None:
+        palette = aquarium.palette
     star_colors = ((210, 235, 255), (224, 244, 255), (193, 225, 252), (235, 249, 255))
     art_width = max(len(line) for line in lines)
     frame_width = art_width + 4
     frame_padding = " " * max(0, len(title_padding) - 1)
-    # The frame uses the same colors as the light strands beside it.
+
     curtain_colors = {}
     for row in range(ground_start):
         for col in range(art_width):
@@ -184,9 +274,12 @@ def launch_menu():
                             len(title_padding) + title_width + 2 - profile_col))
     left_col = profile_col
     ui_width = profile_col + side_width - len(frame_padding) - 1
-    button_scale = 2 if play_row + 5 <= terminal.lines and frame_width >= 76 else 1
+    if play_row + 5 <= terminal.lines and frame_width >= 76:
+        button_scale = 2
+    else:
+        button_scale = 1
     play_col = max(1, len(frame_padding) + 1 + (frame_width - 38 * button_scale) // 2)
-    # DEC double-width rows need an odd physical column for exact placement.
+
     if button_scale == 2:
         play_col = (play_col - 1) // 2 * 2 + 1
     exit_row, exit_col = play_row, play_col + 26 * button_scale
@@ -200,7 +293,10 @@ def launch_menu():
     hits += [("new", control_row, left_col, side_width, 3),
              ("rename", control_row + 3, left_col, control_width, 3),
              ("delete", control_row + 3, left_col + control_width + 1, side_width - control_width - 1, 3)]
-    hit_bounds = {hit[0]: hit[1:] for hit in hits}
+    new_hit_bounds = {}
+    for listed_hit in hits:
+        new_hit_bounds[listed_hit[0]] = listed_hit[1:]
+    hit_bounds = new_hit_bounds
     focused, hovered, pressed = "play", None, None
     pointer = None
     message = ""
@@ -217,7 +313,18 @@ def launch_menu():
     double_cells = {}
     heavy_cells = set()
     muted_cells = set()
-    # Cache the frame geometry and original colors. Only changed cells are sent.
+
+    aquarium_cache = {}
+    aquarium_pointer = None
+    aquarium_revealing = False
+    control_reflections = {}
+    aquarium_last = started
+    aquarium_next = started
+    if aquarium is not None:
+        button_colors = {'exit': palette[0], 'new': palette[2], 'rename': (224, 170, 184) if period == 'dusk' else (143, 205, 226), 'delete': (210, 153, 170)}
+    else:
+        button_colors = {}
+
     border_cells = {}
     for col in range(frame_width):
         source_col = max(0, min(art_width - 1, col - 2))
@@ -227,7 +334,7 @@ def launch_menu():
         border_cells[frame_row + row + 1, len(frame_padding) + 1] = ("█", curtain_colors[min(row, ground_start - 1), 0])
         border_cells[frame_row + row + 1, len(frame_padding) + frame_width] = ("█", curtain_colors[min(row, ground_start - 1), art_width - 1])
     painting_border = set(border_cells)
-    # Text and light strands share the same cursor glow as their surrounding frame.
+
     for row, line in enumerate(lines):
         watermark = line.find("D. Rice")
         for col, char in enumerate(line):
@@ -236,7 +343,10 @@ def launch_menu():
             point = (frame_row + row + 1, len(frame_padding) + col + 3)
             if row >= ground_start:
                 depth = row - ground_start
-                base = (56, 91, 89) if char == "^" else (78 - depth * 12, 104 - depth * 14, 137 - depth * 18)
+                if char == '^':
+                    base = (56, 91, 89)
+                else:
+                    base = (78 - depth * 12, 104 - depth * 14, 137 - depth * 18)
             elif (row, col) in aurora:
                 base = curtain_colors[row, col]
             else:
@@ -251,7 +361,10 @@ def launch_menu():
         foreground, backdrop, blue = (242, 242, 242), None, False
         for part in re.split(r"(\x1b\[[0-9;]*m)", line):
             if part.startswith("\033["):
-                codes = [int(value or 0) for value in part[2:-1].split(";")]
+                new_codes = []
+                for listed_value in part[2:-1].split(';'):
+                    new_codes.append(int(listed_value or 0))
+                codes = new_codes
                 index = 0
                 while index < len(codes):
                     code = codes[index]
@@ -260,7 +373,7 @@ def launch_menu():
                     elif code in (38, 48) and codes[index + 1:index + 2] == [2] and len(codes) >= index + 5:
                         color = tuple(codes[index + 2:index + 5])
                         if code == 38:
-                            foreground, blue = color, color == (122, 195, 230)
+                            foreground, blue = color, color == title_accent
                         else:
                             backdrop = color
                         index += 4
@@ -270,12 +383,18 @@ def launch_menu():
                 point = (row, col)
                 if not char.isspace() or backdrop is not None:
                     title_styles[point] = (foreground, backdrop, blue)
-                    base = foreground if blue or backdrop is None else backdrop
+                    if blue or backdrop is None:
+                        base = foreground
+                    else:
+                        base = backdrop
                     border_cells[point] = (char, base)
                     if not blue and backdrop is None:
                         muted_cells.add(point)
                 col += 1
-    border_state = {point: color for point, (_, color) in border_cells.items()}
+    new_border_state = {}
+    for (listed_point, (listed__, listed_color)) in border_cells.items():
+        new_border_state[listed_point] = listed_color
+    border_state = new_border_state
     border_cache = dict(border_state)
     border_targets = dict(border_state)
     border_dirty, border_moving = False, False
@@ -293,10 +412,36 @@ def launch_menu():
         started = time.monotonic()
         next_star = next_effect = last_effect = started
 
+    # schedule the day track relative to the visual entrance, without blocking input.
+    if aquarium is not None:
+        music_due = started
+    else:
+        music_due = None
+    if aquarium is not None:
+        aquarium.start_treasures(started)
     try:
         while action is None:
             now = time.monotonic()
             output = []
+            if music_due is not None and now >= music_due:
+                sound(f"CROSSFADE {menu_music} 0.8" if from_house else f"{menu_music} 0.8")
+                # start after the crossfade, which clears outgoing ambience.
+                sound("ambience_underwater", channel="ambient")
+                music_due = None
+            aquarium_due = aquarium is not None and (now >= aquarium_next if animate else not aquarium_cache)
+            if aquarium_due:
+                control_reflections.clear()
+                if animate:
+                    aquarium.update((now - aquarium_last) * rate)
+                aquarium_last = now
+                aquarium_next = now + 1 / 30
+                aquarium.prepare_reflections()
+                for point in painting_border:
+                    char, _ = border_cells[point]
+                    y = max(0, min(aquarium.height - 1, point[0] - frame_row - 1))
+                    x = max(0, min(aquarium.width - 1, point[1] - len(frame_padding) - 2))
+                    border_cells[point] = (char, aquarium.glass(y, x))
+                border_dirty = True
             if animate and now >= next_star:
                 elapsed = (now - started) * rate * 2
                 for row, col, char, color, phase, period in stars:
@@ -312,7 +457,7 @@ def launch_menu():
 
             if side_dirty:
                 ui_rows.clear()
-                # Remove prior labels before rebuilding, so renamed text cannot leave glow ghosts.
+
                 for point in list(border_cells):
                     if frame_row < point[0] <= frame_row + len(lines) + 1 and left_col <= point[1] < left_col + side_width:
                         border_cells.pop(point)
@@ -329,7 +474,13 @@ def launch_menu():
                     row = slot_row + index * 3
                     base = curtain_colors[min(row - frame_row, ground_start - 1), art_width - 1]
                     if index != selected_profile:
-                        base = (101, 125, 159)
+                        if aquarium is not None and aquarium.dusk:
+                            base = (142, 111, 144)
+                        else:
+                            if aquarium is not None:
+                                base = (76, 137, 164)
+                            else:
+                                base = (101, 125, 159)
                     name = profile["name"]
                     available = side_width - 8
                     if len(name) > available:
@@ -365,20 +516,33 @@ def launch_menu():
                         ("new", control_row, left_col, side_width, "New save", tuple(map(int, re.findall(r"\d+", xb)[2:]))),
                         ("rename", control_row + 3, left_col, control_width, "Label", tuple(map(int, re.findall(r"\d+", xlorange)[2:]))),
                         ("delete", control_row + 3, left_col + control_width + 1, side_width - control_width - 1, "Delete ⌫", tuple(map(int, re.findall(r"\d+", xlred)[2:])))):
+                    base = button_colors.get(name, base)
                     if focused == name:
                         base = tuple(round(value + (255 - value) * 0.15) for value in base)
                     bind = {"new": "[⌘+N]", "rename": "R", "delete": "⌫"}.get(name)
                     if bind:
                         label = {"new": "New save", "rename": "Label", "delete": "Delete"}[name]
-                    top = (" " + bind + " ").center(width - 2, "─") if bind else "─" * (width - 2)
+                    if bind:
+                        top = (' ' + bind + ' ').center(width - 2, '─')
+                    else:
+                        top = '─' * (width - 2)
                     box = ("╭" + top + "╮", "│" + " " * (width - 2) + "│",
                            "╰" + "─" * (width - 2) + "╯")
-                    scale = button_scale if name in ("play", "exit") else 1
+                    if name in ('play', 'exit'):
+                        scale = button_scale
+                    else:
+                        scale = 1
                     for offset, line in enumerate(box):
                         for half in range(scale):
                             screen_row = row + offset * scale + half
-                            screen_col = (col + 1) // 2 if scale == 2 else col
-                            mode = f"\033#{3 + half}" if scale == 2 else ""
+                            if scale == 2:
+                                screen_col = (col + 1) // 2
+                            else:
+                                screen_col = col
+                            if scale == 2:
+                                mode = f'\x1b#{3 + half}'
+                            else:
+                                mode = ''
                             output.append(f"\033[{screen_row};{screen_col}H" + mode + rgb(*base) + line + "\033[0m")
                             for cell, char in enumerate(line):
                                 if char != " ":
@@ -394,11 +558,20 @@ def launch_menu():
 
             if draw_labels:
                 for name, (row, col, label, base, heavy) in ui_rows.items():
-                    scale = button_scale if name in ("play", "exit") else 1
+                    if name in ('play', 'exit'):
+                        scale = button_scale
+                    else:
+                        scale = 1
                     for half in range(scale):
                         screen_row = row + half
-                        screen_col = (col + 1) // 2 if scale == 2 else col
-                        mode = f"\033#{3 + half}" if scale == 2 else ""
+                        if scale == 2:
+                            screen_col = (col + 1) // 2
+                        else:
+                            screen_col = col
+                        if scale == 2:
+                            mode = f'\x1b#{3 + half}'
+                        else:
+                            mode = ''
                         for offset, char in enumerate(label):
                             point = (screen_row, col + offset * scale)
                             border_cells[point] = (char, base)
@@ -418,7 +591,7 @@ def launch_menu():
             if entrance:
                 output = []
                 if wipe_from_house:
-                    # Erase old cells on the same stagger as the normal fade-in.
+
                     for row in range(1, terminal.lines + 1):
                         for column in range(1, columns + 1):
                             point = (row, column)
@@ -429,7 +602,11 @@ def launch_menu():
                                 house_cells_cleared.add(point)
             effect_due = now >= next_effect
             had_ripples = bool(ripples)
-            ripples = [ripple for ripple in ripples if now - ripple[2] < 0.65]
+            new_ripples = []
+            for listed_ripple in ripples:
+                if now - listed_ripple[2] < 0.65:
+                    new_ripples.append(listed_ripple)
+            ripples = new_ripples
             if profile_effect is not None and effect_due:
                 if (now - profile_effect[2]) * rate >= 0.55:
                     profile_effect = None
@@ -438,6 +615,21 @@ def launch_menu():
                 border_dirty = True
             if border_dirty:
                 for point, (_, base) in border_cells.items():
+                    if aquarium is not None and point not in painting_border and point not in title_styles:
+                        local_row = point[0] - frame_row - 1
+                        local_col = point[1] - len(frame_padding) - 2
+                        if local_col >= aquarium.width:
+                            edge_row, edge_col = max(0, min(aquarium.height - 1, local_row)), aquarium.width - 1
+                        elif local_row >= aquarium.height:
+                            edge_row, edge_col = aquarium.height - 1, max(0, min(aquarium.width - 1, local_col))
+                        elif local_col < 0:
+                            edge_row, edge_col = max(0, min(aquarium.height - 1, local_row)), 0
+                        else:
+                            edge_row, edge_col = 0, max(0, min(aquarium.width - 1, local_col))
+                        reflection_key = (base, edge_row, edge_col)
+                        if reflection_key not in control_reflections:
+                            control_reflections[reflection_key] = aquarium.control_color(base, local_row, local_col)
+                        base = control_reflections[reflection_key]
                     strength = 0.0
                     if pointer is not None:
                         distance = math.hypot(point[1] - pointer[0], (point[0] - pointer[1]) * 2)
@@ -450,7 +642,10 @@ def launch_menu():
                             distance = math.hypot(point[1] - x, (point[0] - y) * 2)
                             ring = max(0.0, 1 - abs(distance - age * 35) / 3)
                             strength += (0.78 * 1.5) * ring * max(0.0, 1 - age / 0.65)
-                    strength = 0.0 if point in muted_cells else min(1.0, strength)
+                    if point in muted_cells:
+                        strength = 0.0
+                    else:
+                        strength = min(1.0, strength)
                     target = tuple(value + (255 - value) * strength for value in base)
                     if profile_effect is not None:
                         slot, operation, start = profile_effect
@@ -459,7 +654,10 @@ def launch_menu():
                             progress = min(1.0, (now - start) * rate / 0.55)
                             sweep = (1 - (1 - progress) ** 3) * (width + 12) - 6
                             glow = max(0.0, 1 - abs(point[1] - col - sweep) / 6) * (1 - progress)
-                            tint = (244, 145, 151) if operation == "delete" else (205, 245, 224)
+                            if operation == 'delete':
+                                tint = (244, 145, 151)
+                            else:
+                                tint = (205, 245, 224)
                             target = tuple(a + (b - a) * glow for a, b in zip(target, tint))
                             if operation == "new":
                                 fade = 1 - (1 - progress) ** 3
@@ -470,7 +668,10 @@ def launch_menu():
                 next_effect = min(next_effect, now)
 
             if (border_moving or entrance) and (effect_due or not animate):
-                amount = min(1.0, max(1 / 144, now - last_effect) * 22) if animate else 1.0
+                if animate:
+                    amount = min(1.0, max(1 / 144, now - last_effect) * 60)
+                else:
+                    amount = 1.0
                 border_moving = False
                 for point, target in border_targets.items():
                     old = border_state[point]
@@ -514,18 +715,42 @@ def launch_menu():
             if entrance and (now - started) * rate >= 0.96:
                 entrance = False
                 border_dirty = True
+            if aquarium is not None:
+                if aquarium.advance_treasures(now):
+                    aquarium_cache.clear()
+                if pointer is not None:
+                    water_pointer = (pointer[0] - len(frame_padding) - 2, pointer[1] - frame_row - 1)
+                else:
+                    water_pointer = None
+                if (aquarium_due or water_pointer != aquarium_pointer or entrance
+                        or aquarium_revealing or not aquarium_cache):
+                    output.append(aquarium.render(
+                        frame_row + 1, len(frame_padding) + 2, aquarium_cache,
+                        pointer=water_pointer, reveal=(now - started) * rate if entrance else None,
+                        background=background, ui_width=ui_width))
+                    aquarium_pointer = water_pointer
+                    aquarium_revealing = entrance
             if effect_due:
                 last_effect = now
-                next_effect = now + 1 / 144  # Independent from the slow star updates.
+                next_effect = now + 1 / 144
             if output:
                 print("".join(output), end="", flush=True)
 
             deadlines = []
+            if music_due is not None:
+                deadlines.append(music_due)
+            if aquarium is not None and aquarium.treasure_next_at is not None:
+                deadlines.append(aquarium.treasure_next_at)
             if animate:
                 deadlines.append(next_star)
+                if aquarium is not None:
+                    deadlines.append(aquarium_next)
                 if entrance or ripples or border_moving or profile_effect is not None:
                     deadlines.append(next_effect)
-            timeout = max(0.0, min(deadlines) - time.monotonic()) if deadlines else None
+            if deadlines:
+                timeout = max(0.0, min(deadlines) - time.monotonic())
+            else:
+                timeout = None
             k = key(timeout=timeout, mouse=setting.mouse_controls, hover=True, shortcuts=True)
             command = None
             if isinstance(k, dict):
@@ -552,14 +777,20 @@ def launch_menu():
             else:
                 k = k.lower()
                 if from_house and k in (setting.back, "esc"):
-                    # Return to House without activating the highlighted save.
+
                     command = "house"
                 elif k in ("enter", "space", " ", "\r", "\n"):
                     command = focused
                 elif k in ("up", "left", "down", "right"):
-                    direction = -1 if k in ("up", "left") else 1
+                    if k in ('up', 'left'):
+                        direction = -1
+                    else:
+                        direction = 1
                     target_profile = selected_profile + direction
-                    cue = "map_switch1" if direction < 0 else "map_switch2"
+                    if direction < 0:
+                        cue = 'map_switch1'
+                    else:
+                        cue = 'map_switch2'
                     if 0 <= target_profile < len(profile_list):
                         sound(cue)
                         selected_profile = target_profile
@@ -575,7 +806,10 @@ def launch_menu():
                     message = ""
                     side_dirty = True
                 elif k == "tab":
-                    focused = "exit" if focused == "play" else "play"
+                    if focused == 'play':
+                        focused = 'exit'
+                    else:
+                        focused = 'play'
                     buttons_dirty = True
                 elif k == "esc":
                     command = "exit"
@@ -640,14 +874,21 @@ def launch_menu():
                             sound(random.choice(("salvage_on_1", "salvage_on_2")))
                         profile_list = profiles.previews()
                     cls()
+                    aquarium_cache.clear()
                     for row, line in enumerate(title_lines, title_row):
                         print(f"\033[{row};1H" + title_padding + line, end="")
                     print(f"\033[{frame_row};1H" + "\n".join(rendered), end="", flush=True)
                     entrance = False
                     pointer, hovered, pressed = None, None, None
                     ripples.clear()
-                    profile_effect = (target_slot, command, time.monotonic()) if name is not None and animate else None
-                    border_state = {point: color for point, (_, color) in border_cells.items()}
+                    if name is not None and animate:
+                        profile_effect = (target_slot, command, time.monotonic())
+                    else:
+                        profile_effect = None
+                    new_border_state = {}
+                    for (listed_point, (listed__, listed_color)) in border_cells.items():
+                        new_border_state[listed_point] = listed_color
+                    border_state = new_border_state
                     border_cache.clear()
                     border_targets = dict(border_state)
                     side_dirty = buttons_dirty = border_dirty = True
@@ -655,6 +896,7 @@ def launch_menu():
             except (OSError, ValueError, KeyError) as error:
                 if command in ("new", "rename", "delete"):
                     cls()
+                    aquarium_cache.clear()
                     for row, line in enumerate(title_lines, title_row):
                         print(f"\033[{row};1H" + title_padding + line, end="")
                     print(f"\033[{frame_row};1H" + "\n".join(rendered), end="", flush=True)
@@ -680,12 +922,13 @@ def launch_menu():
         game.goto = startup
         return
     if button_scale == 2:
-        # The village and circle renderer use normal terminal cells.
+
         for row in range(play_row, play_row + 6):
             print(f"\033[{row};1H\033#5\033[2K", end="")
         normal_col = max(1, len(frame_padding) + 1 + (frame_width - 38) // 2)
         for col, width, label, color in ((normal_col, 24, "Play ⏎ / ␣", rgb(*palette[3])),
-                                          (normal_col + 26, 12, "Exit" if from_house else "Exit ⎋", xc)):
+                                          (normal_col + 26, 12, "Exit" if from_house else "Exit ⎋",
+                                           rgb(*button_colors["exit"]) if aquarium is not None else xc)):
             for offset, line in enumerate(("╭" + "─" * (width - 2) + "╮",
                                            "│" + label.center(width - 2) + "│",
                                            "╰" + "─" * (width - 2) + "╯")):
@@ -694,13 +937,20 @@ def launch_menu():
     duration = max(0.2, 1.1 / (rate * 1.5))
     village = village_art()
     with open("Scripts/tips.txt", "r", encoding="utf-8") as stream:
-        tips = [line.strip() for line in stream if line.strip()]
+        new_tips = []
+        for listed_line in stream:
+            if listed_line.strip():
+                new_tips.append(listed_line.strip())
+        tips = new_tips
     tip = random.choice(tips)
     village += f"\033[8;{max(1, (columns - len(tip)) // 2 + 1)}H{xf}{italic}{tip}{reset}"
     if animate and setting.effective_setting("menu_transitions"):
-        # Build the destination once; a circular aperture reveals its real cells.
-        cells = {(row, col): (" ", "\033[0m")
-                 for row in range(1, terminal.lines + 1) for col in range(1, columns + 1)}
+
+        new_cells = {}
+        for listed_row in range(1, terminal.lines + 1):
+            for listed_col in range(1, columns + 1):
+                new_cells[(listed_row, listed_col)] = (' ', '\x1b[0m')
+        cells = new_cells
         row, col, style = 1, 1, "\033[0m"
         for token in re.findall(r"\x1b\[[0-9;]*[Hm]|[^\x1b]\ufe0f?", village):
             if token.startswith("\033["):
@@ -708,13 +958,19 @@ def launch_menu():
                     coordinates = token[2:-1].split(";")
                     row, col = int(coordinates[0] or 1), int(coordinates[1] or 1)
                 elif token.endswith("m"):
-                    style = token if token in ("\033[0m", "\033[m") else style + token
+                    if token in ('\x1b[0m', '\x1b[m'):
+                        style = token
+                    else:
+                        style = style + token
             elif token == "\n":
                 row, col = row + 1, 1
             elif token == "\r":
                 col = 1
             else:
-                width = 2 if "\ufe0f" in token or unicodedata.east_asian_width(token[0]) in "WF" else 1
+                if '️' in token or unicodedata.east_asian_width(token[0]) in 'WF':
+                    width = 2
+                else:
+                    width = 1
                 if 1 <= row <= terminal.lines and 1 <= col <= columns:
                     cells[row, col] = (token, style)
                     if width == 2 and col < columns:
@@ -736,7 +992,7 @@ def launch_menu():
             eased = progress ** 3 * (10 - 15 * progress + 6 * progress ** 2)
             radius = radius_max * eased
             output = []
-            # The previous outline is inside the aperture: restore its village cells.
+
             for row, col in previous_outline:
                 char, style = cells[row, col]
                 if not char and col > 1:
@@ -765,12 +1021,21 @@ def launch_menu():
                         if row - 1 not in spans:
                             continue
                         old_left, old_right = spans[row - 1]
-                        bridge_row = row if left < old_left else row - 1
+                        if left < old_left:
+                            bridge_row = row
+                        else:
+                            bridge_row = row - 1
                         outline.update((bridge_row, col) for col in range(min(left, old_left), max(left, old_left) + 1))
-                        bridge_row = row if right > old_right else row - 1
+                        if right > old_right:
+                            bridge_row = row
+                        else:
+                            bridge_row = row - 1
                         outline.update((bridge_row, col) for col in range(min(right, old_right), max(right, old_right) + 1))
-                visible_outline = {(row, col) for row, col in outline
-                                   if 1 <= row <= terminal.lines and 1 <= col <= columns}
+                new_visible_outline = set()
+                for (listed_row, listed_col) in outline:
+                    if 1 <= listed_row <= terminal.lines and 1 <= listed_col <= columns:
+                        new_visible_outline.add((listed_row, listed_col))
+                visible_outline = new_visible_outline
                 for row, col in visible_outline:
                     connections = (int((row - 1, col) in outline) + 2 * int((row, col + 1) in outline)
                                    + 4 * int((row + 1, col) in outline) + 8 * int((row, col - 1) in outline))

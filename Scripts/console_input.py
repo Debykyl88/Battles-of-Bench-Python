@@ -13,6 +13,7 @@ every platform.
 import atexit
 import collections
 import os
+import math
 import re
 import sys
 import time
@@ -247,6 +248,19 @@ def _extract_posix_event(buffer):
             terminator = mouse_match.group(4)
             match_end = mouse_match.end()
             del buffer[:match_end]
+            # Keep only the newest contiguous hover position. Never pass over
+            # a click, release, drag, wheel report, key or incomplete sequence.
+            if code & 32 and code & 3 == 3 and not code & 64 and terminator == b"M":
+                while True:
+                    following = _POSIX_MOUSE_RE.match(buffer)
+                    if following is None:
+                        break
+                    next_code = int(following.group(1))
+                    if not (next_code & 32 and next_code & 3 == 3
+                            and not next_code & 64 and following.group(4) == b"M"):
+                        break
+                    code, x, y = (int(value) for value in following.groups()[:3])
+                    del buffer[:following.end()]
             return _posix_mouse_event(
                 code,
                 x,
@@ -302,22 +316,27 @@ def _extract_posix_event(buffer):
                     "\r": "enter",
                     "\n": "enter",
                     " ": "space",
+                    "\t": "tab",
                     "\x1b": "esc",
                     "\x08": "backspace",
                     "\x7f": "backspace",
                 }.get(character, character)
+                if key_name == "tab" and len(fields) > 1 and fields[1].split(":", 1)[0] == "2":
+                    return "shift/tab"
                 if key_name != character or character.isprintable():
                     return prefix + key_name
                 return _IGNORED
 
             if final == "~":
                 fields = parameters.split(";")
-                key_name = {"1": "home", "7": "home", "4": "end", "8": "end", "3": "delete"}.get(fields[0])
+                key_name = {"1": "home", "7": "home", "4": "end", "8": "end", "3": "delete", "5": "pageup", "6": "pagedown"}.get(fields[0])
                 if key_name:
                     prefix = _posix_modifier_prefix(fields[1]) if len(fields) > 1 else ""
                     return prefix + key_name
                 return _IGNORED
 
+            if final == "Z":
+                return "shift/tab"
             key_name = {
                 "A": "up",
                 "B": "down",
@@ -354,6 +373,9 @@ def _extract_posix_event(buffer):
         del buffer[0]
         return "esc"
 
+    if first == 9:
+        del buffer[0]
+        return "tab"
     if first in (10, 13):
         del buffer[0]
         # Some terminals can produce CRLF. Treat it as one Enter press.
@@ -424,6 +446,7 @@ if os.name == "nt":
     RIGHTMOST_BUTTON_PRESSED = 0x0002
     FROM_LEFT_2ND_BUTTON_PRESSED = 0x0004
 
+    SHIFT_PRESSED = 0x0010
     LEFT_CTRL_PRESSED = 0x0008
     RIGHT_CTRL_PRESSED = 0x0004
 
@@ -518,7 +541,7 @@ if os.name == "nt":
 
         _base_mode = _original_mode
         _base_mode &= ~(
-            ENABLE_LINE_INPUT | ENABLE_ECHO_INPUT | ENABLE_PROCESSED_INPUT
+            ENABLE_LINE_INPUT | ENABLE_ECHO_INPUT | ENABLE_PROCESSED_INPUT | ENABLE_MOUSE_INPUT
         )
         _base_mode &= ~ENABLE_QUICK_EDIT_MODE
         _base_mode |= ENABLE_EXTENDED_FLAGS
@@ -531,7 +554,7 @@ if os.name == "nt":
         global _current_mouse_enabled
         if _current_mouse_enabled == enable:
             return
-        new_mode = _base_mode | (ENABLE_MOUSE_INPUT if enable else 0)
+        new_mode = (_base_mode & ~ENABLE_MOUSE_INPUT) | (ENABLE_MOUSE_INPUT if enable else 0)
         _kernel32.SetConsoleMode(_stdin_handle, new_mode)
         _current_mouse_enabled = enable
 
@@ -554,7 +577,14 @@ if os.name == "nt":
         if ctrl_held and 0x41 <= virtual_key <= 0x5A:
             return "ctrl/" + chr(virtual_key + 32)
 
+        if virtual_key == 0x09:
+            if event.dwControlKeyState & SHIFT_PRESSED:
+                return "shift/tab"
+            return "tab"
+
         special = {
+            0x21: "pageup",
+            0x22: "pagedown",
             VK_LEFT: "left",
             VK_RIGHT: "right",
             VK_UP: "up",
@@ -705,32 +735,34 @@ if os.name == "nt":
         global _mouse_hover_enabled
         _mouse_hover_enabled = mouse and hover
 
-        while _event_queue:
-            event = _event_queue.popleft()
-            if isinstance(event, dict) and (not mouse or (event.get("event") == "move" and not _mouse_hover_enabled)):
-                continue
-            return event
-
-        if timeout is None:
-            milliseconds = INFINITE
-        elif timeout == 0:
-            milliseconds = 0
-        else:
-            milliseconds = max(0, int(timeout * 1000))
-
-        result = _kernel32.WaitForSingleObject(_stdin_handle, milliseconds)
-        if result == WAIT_TIMEOUT:
-            return "TIMEOUT"
-        if result != WAIT_OBJECT_0:
-            raise RuntimeError("WaitForSingleObject returned unexpected value")
-
-        _drain_console_events()
-        while _event_queue:
-            event = _event_queue.popleft()
-            if isinstance(event, dict) and (not mouse or (event.get("event") == "move" and not _mouse_hover_enabled)):
-                continue
-            return event
-        return "TIMEOUT"
+        deadline = None if timeout is None else time.monotonic() + max(0, timeout)
+        polled = False
+        while True:
+            while _event_queue:
+                event = _event_queue.popleft()
+                if isinstance(event, dict) and (not mouse or (event.get("event") == "move" and not _mouse_hover_enabled)):
+                    continue
+                return event
+            if polled and deadline is not None and time.monotonic() >= deadline:
+                return "TIMEOUT"
+            milliseconds = INFINITE if deadline is None else max(0, math.ceil((deadline - time.monotonic()) * 1000))
+            result = _kernel32.WaitForSingleObject(_stdin_handle, milliseconds)
+            if result == WAIT_TIMEOUT:
+                return "TIMEOUT"
+            if result != WAIT_OBJECT_0:
+                raise RuntimeError("WaitForSingleObject returned unexpected value")
+            _drain_console_events()
+            polled = True
+            # Coalesce only adjacent hover events; retain clicks, drags and wheels.
+            events = type(_event_queue)()
+            for event in _event_queue:
+                if (events and isinstance(event, dict) and event.get("event") == "move"
+                        and isinstance(events[-1], dict) and events[-1].get("event") == "move"):
+                    events[-1] = event
+                else:
+                    events.append(event)
+            _event_queue.clear()
+            _event_queue.extend(events)
 
 else:
     import select
@@ -915,7 +947,7 @@ else:
                     if deadline is not None and time.monotonic() >= deadline:
                         return "TIMEOUT"
                     continue
-                incoming = os.read(descriptor, 64)
+                incoming = os.read(descriptor, 4096)
                 if not incoming:
                     raise EOFError("Standard input closed")
                 _posix_input_buffer.extend(incoming)

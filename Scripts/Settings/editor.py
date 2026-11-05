@@ -257,8 +257,8 @@ class SettingEditor:
         key_name = pressed.lower()
         setting_type = self.item["type"]
 
-        # key(mouse=True) can return this sentinel after consuming a mouse-only
-        # console event. It is not a key the player attempted to bind.
+        # key(mouse=true) can return this sentinel after consuming a mouse-only
+        # console event. it is not a key the player attempted to bind.
         if key_name == "timeout":
             return "ignored"
 
@@ -286,8 +286,8 @@ class SettingEditor:
         if key_name == "esc":
             return self.cancel()
 
-        # Back keeps a non-keybinding edit, just like Enter. When rebinding a
-        # key, B/Q above still mean the actual key being assigned.
+        # back keeps a non-keybinding edit, just like enter. when rebinding a
+        # key, b/q above still mean the actual key being assigned.
         if key_name == str(getattr(self.owner, "back", "b")).lower():
             key_name = "enter"
 

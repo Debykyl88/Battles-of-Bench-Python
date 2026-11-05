@@ -6,6 +6,7 @@ __pycache__/
 venv/
 .env/
 .venv/
+.venv-linux/
 .pytest_cache/
 .mypy_cache/
 .ruff_cache/
@@ -57,3 +58,55 @@ Profiles/
 # Audio assets retain the project's existing ignore policy
 *.wav
 *.mp3
+!Sounds/train_ride_n1.mp3
+
+# tests
+**/tests/
+test_*.*
+*_test.*
+
+# additional test and diagnostic files
+**/test/
+**/__tests__/
+**/testdata/
+**/test_data/
+**/fixtures/
+tests_*.*
+test-*.*
+*_test_*.*
+*_tests.*
+*-test.*
+*.test.*
+*.spec.*
+/Scripts/check_audio_backends.py
+
+# local assistant, shell, and editor state
+.agents/
+.codex/
+.claude/
+.cursor/
+.aider*
+.direnv/
+.envrc
+.python_history
+.zsh_history
+.bash_history
+*.swp
+*.swo
+*.orig
+
+# personal game state
+/Player/
+/Items/
+/Settings/settings.txt
+/Settings/keybinds.txt
+/General/playername.txt
+
+/tests/
+/Scripts/tests/
+
+# local launcher and audio commands
+/run.sh
+/General/Temp/sound_cmd_queue.txt
+
+Sounds/

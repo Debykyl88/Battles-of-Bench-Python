@@ -1,4 +1,3 @@
-"""Startup routing, terminal-size setup, player naming and first-run setup."""
 from Scripts.console_input import key
 import os
 import shutil
@@ -100,7 +99,10 @@ def player_name_prompt(title="What's your name?", initial="", required_name=None
     for offset, line in enumerate(heading):
         for half, mode in enumerate(("3", "4")):
             row = top + 9 + offset * 2 + half
-            colored_line = edge + line if offset != 1 else edge + "│" + ink + title.center(25) + edge + "│"
+            if offset != 1:
+                colored_line = edge + line
+            else:
+                colored_line = edge + '│' + ink + title.center(25) + edge + '│'
             print(f"\033[{row};1H\033#{mode}" + heading_padding + bold + colored_line + reset, end="")
     if required_name:
         instruction = f"{xlorange}Ready to let this save go? Type {xf}{bold}{required_name}{reset}{xlorange} and press {bold}Enter{reset}{xlorange}.{reset}"
@@ -108,7 +110,10 @@ def player_name_prompt(title="What's your name?", initial="", required_name=None
         input_hint = "Type this save's name"
     else:
         instruction = f"{xlorange}What should we call you? Pick a name with 2–15 characters, then press {bold}Enter{reset}{xlorange}.{reset}"
-        note = "Changed your mind? Type back or press Escape to get out of here." if cancelable else "Make yourself at home!"
+        if cancelable:
+            note = 'Changed your mind? Type back or press Escape to get out of here.'
+        else:
+            note = 'Make yourself at home!'
         input_hint = "Your name goes here"
     center(instruction, top + 16)
     center(f"{xlorange}{note}{reset}", top + 17)
@@ -129,7 +134,10 @@ def player_name_prompt(title="What's your name?", initial="", required_name=None
             ink = rgb(*(round(a + (b - a) * glow) for a, b in zip((36, 40, 49), (242, 242, 242))))
             output = []
             for offset, line in enumerate(heading):
-                colored_line = edge + line if offset != 1 else edge + "│" + ink + title.center(25) + edge + "│"
+                if offset != 1:
+                    colored_line = edge + line
+                else:
+                    colored_line = edge + '│' + ink + title.center(25) + edge + '│'
                 for half, mode in enumerate(("3", "4")):
                     output.append(f"\033[{top + 9 + offset * 2 + half};1H\033#{mode}" + heading_padding + bold + colored_line + reset)
             print("".join(output), end="", flush=True)

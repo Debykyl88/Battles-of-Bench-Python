@@ -13,7 +13,7 @@ Set a level target. Let the game do the math.
 Selling items is not betrayal. It's evolution.
 Fragments complete sets. Sets break the game.
 Yes, this is all running in a terminal. No, I won't apologize.
-There is no mouse. There is only keyboard.
+Menus can use the mouse when Mouse controls is turned on.
 You pressed a key. Something happened. Amazing.
 This UI has more personality than most AAA menus.
 If something breaks, it's a feature. Probably.
@@ -74,3 +74,18 @@ Keep an eye on your energy gauge – it fuels your powerful attacks and abilitie
 Strategize your special ability's explosion to hit enemies at their weakest moments.
 Land a critical hit during your ultimate ability's fire infusion for a devastating blow.
 Utilize your special ability's immobilization to control enemy actions and gain the upper hand.
+Enemy stats scale with your level, so keep your equipment up to date.
+Watch enemy intentions: some prepare heavy hits, guard, mend, or drain your health.
+A skill or ultimate can interrupt an enemy preparing a heavy attack or a mend.
+Expeditions last 3–5 battles, and each condition changes the rules a little.
+In an expedition, XP stays with you after defeat, but unbanked gold and gear do not.
+Momentum lowers skill and ultimate costs by 15 AV, down to the 100 AV minimum.
+Dry ground weakens your healing. Crosswind makes your guard block 65% of a hit.
+Trolls mend 12% of their maximum health; interrupt the mend with a skill or ultimate.
+The Necromancer's Drain restores half the damage it deals.
+Quickening restores 12 AV after a critical action, once per action.
+Second Wind makes potions restore 8% more maximum HP while you are below half health.
+Guard once with Counterweight equipped to empower your next skill by 35%.
+Compare weapons by normal, critical, or average damage in the Inventory settings.
+Upgrading a Fragment spends magic dust; other equipment upgrades cost gold.
+You can upgrade one level at a time or take an item to its highest available level.

@@ -1,1 +1,1 @@
-bodywear;;03;;Average Armour;;20;;12;;None;;None;;1;;0.035
+bodywear;;03;;Average Armour;;20;;12.0;;None;;Iron Skin;;0;;0.035

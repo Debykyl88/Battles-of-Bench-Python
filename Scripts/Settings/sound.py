@@ -15,15 +15,6 @@ def volume_setting(name, attr, default, description):
 
 SETTINGS = [
     {
-        "name": "Audio mode",
-        "attr": "audio_mode",
-        "type": "choice",
-        "choices": ["Pygame", "Apple Spatialize Stereo"],
-        "default": "Pygame",
-        "description": "Use Pygame, or Apple's Spatialize Stereo on macOS. Pick Fixed or Head Tracked in the AirPods menu.",
-        "accepted": ["Pygame", "Apple Spatialize Stereo"],
-    },
-    {
         "name": "Master volume",
         "attr": "master",
         "type": "slider",

@@ -34,15 +34,7 @@ SETTINGS = [
         "accepted": ['Off', 'On'],
     },
     {
-        "name": "Compare against equipped item",
-        "attr": "compare_equipped_item",
-        "type": "bool",
-        "default": False,
-        "description": "Adds a tiny row into the item information for quick comparison against what you have equipped!",
-        "accepted": ['Off', 'On'],
-    },
-    {
-        "name": "Weapon comparison metric",
+        "name": "Compare weapons based on...",
         "attr": "weapon_comparison_metric",
         "type": "choice",
         "choices": ['Normal damage', 'Critical damage', 'Average damage'],
@@ -51,13 +43,13 @@ SETTINGS = [
         "accepted": ['Normal damage', 'Critical damage', 'Average damage'],
     },
     {
-        "name": "Item level-up mode",
+        "name": "Upgrade items...",
         "attr": "item_level_up_mode",
         "type": "choice",
         "choices": ['All', 'One at a time'],
-        "value_labels": {'All': 'As many levels as possible', 'One at a time': 'One level at a time'},
+        "value_labels": {'All': 'To max possible level', 'One at a time': 'One level at a time'},
         "default": "All",
-        "description": "Choose whether upgrading items happens step-by-step or all at once.",
+        "description": "Choose whether an upgrade adds one level or raises the item to its highest available level.",
         "accepted": ['All', 'One at a time'],
     },
 ]

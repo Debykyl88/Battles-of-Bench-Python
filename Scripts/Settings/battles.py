@@ -25,12 +25,21 @@ SETTINGS = [
         "accepted": "0.2-2 sec.",
     },
     {
-        "name": "Player health display",
+        "name": "Display your health as...",
         "attr": "player_health_display",
         "type": "choice",
         "choices": ['Number', 'Bar', 'Both number and bar'],
         "default": "Both number and bar",
         "description": "Choose how your health is shown during battles.",
+        "accepted": ['Number', 'Bar', 'Both number and bar'],
+    },
+    {
+        "name": "Display enemy health as...",
+        "attr": "battle_health_display",
+        "type": "choice",
+        "choices": ['Number', 'Bar', 'Both number and bar'],
+        "default": "Both number and bar",
+        "description": "Choose how enemy health is shown during battles.",
         "accepted": ['Number', 'Bar', 'Both number and bar'],
     },
     {
@@ -70,14 +79,5 @@ SETTINGS = [
         "default": 2,
         "description": "How big of a party do you want to throw after a victory?",
         "accepted": ['Minimal', 'Small', 'Regular', 'Extreme'],
-    },
-    {
-        "name": "Display enemy health as...",
-        "attr": "battle_health_display",
-        "type": "choice",
-        "choices": ['Number', 'Bar', 'Both number and bar'],
-        "default": "Both number and bar",
-        "description": "Choose how enemy health is shown during battles.",
-        "accepted": ['Number', 'Bar', 'Both number and bar'],
     },
 ]

@@ -1,6 +1,47 @@
-"""Character attributes, equipped gear, fragment summaries and skill pages."""
 from Scripts.functions import CHARACTER_MAX_LEVEL, FRAGMENT_SLOTS, RGB
 from Scripts.console_input import key
+from Scripts.Screens.terminal_frame import render_ansi_title
+import shutil
+
+
+CHARACTER_TITLE_ART = (
+    '\x1b[0;31m▄\x1b[0;90;41m▄▄▄▄\x1b[0;37m \x1b[0;31m█\x1b[0;37m                             \x1b[0;31m█\x1b[0;37m             \x1b[0m',
+    '\x1b[0;31m█\x1b[0;37m     \x1b[0;31m█\x1b[0;90;41m▄▄▄\x1b[0;31m▄\x1b[0;37m  \x1b[0;31m▄\x1b[0;90;41m▄▄\x1b[0;31m▄\x1b[0;37m \x1b[0;31m█▄\x1b[0;90;41m▄▄\x1b[0;31m▄\x1b[0;37m  \x1b[0;31m▄\x1b[0;90;41m▄▄\x1b[0;31m▄\x1b[0;37m \x1b[0;31m▄\x1b[0;90;41m▄▄▄\x1b[0;37m \x1b[0;90;41m▄\x1b[0;31m█\x1b[0;90;41m▄\x1b[0;37m \x1b[0;31m▄\x1b[0;90;41m▄▄▄\x1b[0;31m▄\x1b[0;37m \x1b[0;31m█▄\x1b[0;90;41m▄▄\x1b[0;31m▄\x1b[0m',
+    '\x1b[0;37;41m▒\x1b[0;37m     \x1b[0;37;41m▒\x1b[0;37m   \x1b[0;37;41m▒\x1b[0;37m \x1b[0;37;41m▒\x1b[0;90m▀\x1b[0;37m \x1b[0;31m▄\x1b[0;37;41m▒\x1b[0;37m \x1b[0;37;41m▒\x1b[0;90m▀\x1b[0;37m  \x1b[0;90m▀\x1b[0;37m \x1b[0;37;41m▒\x1b[0;90m▀\x1b[0;37m \x1b[0;31m▄\x1b[0;37;41m▒\x1b[0;37m \x1b[0;37;41m▒\x1b[0;90m▀\x1b[0;37m    \x1b[0;37;41m▒\x1b[0;37m  \x1b[0;37;41m▒\x1b[0;90;41m▄▄▄▄\x1b[0;37m \x1b[0;37;41m▒\x1b[0;90m▀\x1b[0;37m  \x1b[0;90m▀\x1b[0m',
+    '\x1b[0;90m▀\x1b[0;90;47m▄▄▄▄\x1b[0;37m \x1b[0;90;47m▄\x1b[0;37m   \x1b[0;90;47m▄\x1b[0;37m \x1b[0;90m▀\x1b[0;90;47m▄▄\x1b[0;90m▀\x1b[0;90;47m▄\x1b[0;37m \x1b[0;90;47m▄\x1b[0;37m     \x1b[0;90m▀\x1b[0;90;47m▄▄\x1b[0;90m▀\x1b[0;90;47m▄\x1b[0;37m \x1b[0;90m▀\x1b[0;90;47m▄▄▄\x1b[0;37m  \x1b[0;90m▀\x1b[0;90;47m▄\x1b[0;37m \x1b[0;90m▀\x1b[0;90;47m▄▄▄▄\x1b[0;37m \x1b[0;90;47m▄\x1b[0;37m    \x1b[0m',
+)
+
+
+def draw_character_title():
+    columns = shutil.get_terminal_size(fallback=(126, 36)).columns
+    print(render_ansi_title(CHARACTER_TITLE_ART, 3, columns, (170, 177, 187)),
+          end="", flush=True)
+
+
+def draw_character_navigation(active):
+    from Scripts.functions import bold, reset, rgb, x7, xa, xe, xf, xlyellow
+    from Scripts.Screens.terminal_frame import fit_text, terminal_frame
+    entries = (("📊", "Attributes"), ("⚔️", "Equipment & fragments"),
+               ("🪖", "Classes & skill tree"), ("🎨", "Character personalization"),
+               ("🔢", "Lifetime stats"))
+    with terminal_frame():
+        for index, (icon, label) in enumerate(entries, 1):
+            row = 25 + index * 2
+            selected = index == active
+            if selected:
+                symbol = '✅'
+            else:
+                symbol = icon
+            if selected:
+                key_color = rgb(197, 229, 200)
+            else:
+                key_color = xlyellow
+            if selected:
+                text_color = xa
+            else:
+                text_color = xe
+            content = f" {xf}{symbol} {key_color}{bold}[{index}]{reset} {xf}– {text_color}{label}{reset}"
+            print(f"\033[{row};3H{x7}│{fit_text(content, 36)}{x7}│{reset}", end="")
 
 
 def character_exp_progress(level, xp, xp_needed, bar_length=30):
@@ -29,27 +70,22 @@ def character():
     load_binds()
     load_item(0)
     cls()
-    thresholds = [
-        (0, x8), (5, x7), (10, xf),(15, x3),(20, x9),(25, xb),(30, x2),(35, xa),(40, xlorange),(45, xlyellow),(50, xe),(55, x5),(60, xd),(65, xlred),(70, xc),(75, x4),(80, rgb(184, 172, 246)),(85, rgb(254, 163, 98)),(90, rgb(186, 243, 219)),(95, rgb(255, 131, 101)),(100, rgb(227, 62, 57)),
-    ]
-    player.color = None
-    for req_level, color in thresholds:
-        if player.level >= req_level:
-            player.color = color
-    
+    from Scripts.player_colors import color_values
+    player.color = rgb(*color_values(player))
+
     # get skill levels
     lvl_main = player.skill_main
     lvl_skill = player.skill_skill
     lvl_ult = player.skill_ult
     player.playerclass = "warrior" # for now, only one, hardcode but hope it works
-    
+
     if player.playerclass == "warrior":
         from Scripts.Classes import warrior as playerclass
         d.classicon = f"{xlyellow}🪖{reset}"
         player.main_dmg = playerclass.main_damage[lvl_main - 1]
         player.skill_dmg = playerclass.skill_damage[lvl_skill - 1]
         player.ult_dmg = playerclass.ult_damage[lvl_ult - 1]
-        
+
         player.main_name = playerclass.main_name
         player.skill_name = playerclass.skill_name
         player.ult_name = playerclass.ult_name
@@ -69,13 +105,6 @@ def character():
         player.skill_atk_decrease = playerclass.skill_atk_decrease[player.mastery - 1]
         player.ult_crit_percent = playerclass.ult_crit_percent[player.mastery - 1]
 
-    boxwidth = 25
-    playername=read("General/playername")
-    playernamd = f"{playername} › Attributes"
-    length = visible_len(playernamd)
-    pad = (boxwidth - length) // 2 + 1
-    spaces = " " * max(pad, 0)
-    centered = spaces + playernamd
     core_stats = refresh_player_core_stats(reload_equipment=False)
     basehp = core_stats["base_hp"]
     baseatk = core_stats["base_atk"]
@@ -123,16 +152,18 @@ def character():
     number = 1
     totaldef = core_stats["total_def"]
     totalhp = core_stats["total_hp"]
-    # ===== INPUTS =====
+    # ===== inputs =====
     EXP = player.xp
     EXP_NEEDED = player.xpneeded
 
-    # ===== CONFIG =====
+    # ===== config =====
     BAR_LENGTH = 30
-    FILLED_SEG = f"{xba} "
-    EMPTY_SEG = f"{xb0} "
+    player_values = color_values(player)
+    player_bar = rgback(*player_values)
+    FILLED_SEG = f"{player_bar} "
+    EMPTY_SEG = f"{rgback(*(round(value * .22) for value in player_values))} "
 
-    # ===== CALCULATE FILLED SEGMENTS =====
+    # ===== calculate filled segments =====
     if EXP_NEEDED > 0:
         FILLED = (EXP * BAR_LENGTH) // EXP_NEEDED
     else:
@@ -143,7 +174,7 @@ def character():
     if FILLED < 0:
         FILLED = 0
 
-    # ===== BUILD BAR =====
+    # ===== build bar =====
     EXP_BAR = ""
 
     for i in range(1, BAR_LENGTH + 1):
@@ -153,7 +184,7 @@ def character():
             EXP_BAR += EMPTY_SEG
 
     # make dodge, effect res, life steal and regen work normally
-    
+
     # dodge rate = base dodge + (dodge from item) - (enemy accuracy debuff)
     # base dodge rate is 2% and 0.1% per player level
     base_dodge = 2 + (player.level * 0.1)
@@ -168,9 +199,9 @@ def character():
     player.dodge = base_dodge + armor_dodge + weapon_dodge + head_dodge
     player.dodge = round(player.dodge, 1)
     del base_dodge, armor_dodge, weapon_dodge, head_dodge
-    
-    # now, let's do effect res
-    # effect res has a x% chance to negate enemy debuffs (if negation FAILS, its POTENCY is reduced by x% instead)
+
+    # let's do effect res
+    # effect res has a x% chance to negate enemy debuffs (if negation fails, its potency is reduced by x% instead)
     # for every 1 player level => 0.2% effect res
     base_effect_res = player.level * 0.2
     # armor gives 1% effect res per 20 levels
@@ -182,8 +213,8 @@ def character():
     # so finally,
     player.effect_res = base_effect_res + armor_effect_res + head_effect_res + bonus_effect_res
     del base_effect_res, armor_effect_res, head_effect_res, bonus_effect_res
-    
-    # now, life steal
+
+    # life steal
     # base life steal is 0
     base_life_steal = 0
     # for every 10 levels in weapon, +0.05% life steal
@@ -205,9 +236,9 @@ def character():
     # if any bonuses:
     bonus_life_steal = 0
     player.life_steal = base_life_steal + weapon_life_steal + bonus_life_steal
-    
-    # regeneration is the percentage of your max HP you heal back after each battle round 
-    # base is 0.2% max HP regen after each battle round
+
+    # regeneration is the percentage of your max hp you heal back after each battle round
+    # base is 0.2% max hp regen after each battle round
     base_regen = 0.2
     # if weapon substat is regen, add the same
     weapon_regen = 0
@@ -217,18 +248,18 @@ def character():
     bonus_regen = 0
     player.regen = base_regen + weapon_regen + bonus_regen
     del base_regen, weapon_regen, bonus_regen
-    
-    # now, make total ATK, DEF and Hp actually global
+
+    # make total atk, def and hp actually global
     player.total_dmg = totaldmg
     player.total_def = totaldef
     player.total_hp = totalhp
-    
+
     # if "from battle" is defined, jump straight to battle (easier loading; no need to write a separate battle loading function)
     if d.frombattle == True:
         game.goto = battle_preparation
         return
-    
-    # now comes the insane part: page switching!
+
+    # comes the insane part: page switching!
     if d.character_view == 1:
         pass # attributes
     elif d.character_view == 2:
@@ -237,17 +268,13 @@ def character():
     elif d.character_view == 3:
         game.goto = character3
         return # skills & classes
-    
+    elif d.character_view == 4:
+        game.goto = character4
+        return
+
+    draw_character_title()
     print(background_blocks(f"""
 [1;{number}H{reset}
-[2;17H#3{x7}╭───────────────────────────╮
-[3;17H#4{x7}╭───────────────────────────╮
-[4;17H#3{x7}│ {xf}{bold}{centered}       {reset}
-[5;17H#4{x7}│ {xf}{bold}{centered}       {reset}
-[6;17H#3{x7}╰───────────────────────────╯
-[7;17H#4{x7}╰───────────────────────────╯
-[4;45H#3{x7}│ {reset}{x7}{bold}{reset}
-[5;45H#4{x7}│ {reset}{x7}{bold}{reset}
 [08;3H{xf}{bold}╭────────────────────────────────────╮{reset}
 [09;3H{xf}{bold}│                                    │{reset}
 [10;3H{xf}{bold}│ {player.color}   ██████                        {xf}  │{reset}
@@ -388,7 +415,8 @@ def character():
 [36;42H{RGB}173;216;225m╰───────────────────────────────────────╯ {RGB}255;203;204m╰─────────────────────────────────────────╯
 [36;3H{x7}╰────────────────────────────────────╯{reset}
 """).strip().replace("\n", ""),end="",flush=True)
-    if item.type_raw is not None: print(f"""
+    if item.type_raw is not None:
+        print(f"""
 [18;46HYour {item.type_raw} {bold}crits {RGB}255;219;187m{char_round(player.crit_rate)}%{reset} of the time,{reset}
 [19;46H{reset}in which case you deal {RGB}255;219;187m{bold}+{char_round(player.crit_damage)}%{reset} DMG:
 [22;44H{reset}{RGB}255;219;187m•{xf} 
@@ -396,18 +424,21 @@ def character():
 [23;44H{reset}{RGB}255;219;187m•{xf} 
 [23;46HExpected average damage: {RGB}255;219;187m{bold}{char_round(expected)}{reset}
 """.strip().replace("\n",""),end="",flush=True)  # noqa: E701
-    if item.type_raw is None or item.type_raw == "None": print(f"""
+    if item.type_raw is None or item.type_raw == "None":
+        print(f"""
 [18;46HYour fists are {xlred}too weak{reset} to crit,{reset}
 [19;46H{reset}so all your hits perform the same:
 """.strip().replace("\n",""),end="",flush=True)  # noqa: E701
-        # ===== RESULT =====
+        # ===== result =====
     print(f"[12;101H{reset}✧ [12;103H{RGB}186;243;219mLevel{x8}---------{xa}{bold}{player.level}{reset}{RGB}186;243;219m/100{reset}")
     EXP = player.xp
     EXP_NEEDED = player.xpneeded
 
     BAR_LENGTH = 30
-    FILLED_SEG = f"{xba} "
-    EMPTY_SEG = f"{xb0} "
+    player_values = color_values(player)
+    player_bar = rgback(*player_values)
+    FILLED_SEG = f"{player_bar} "
+    EMPTY_SEG = f"{rgback(*(round(value * .22) for value in player_values))} "
 
     exp_progress = character_exp_progress(
         player.level,
@@ -420,12 +451,13 @@ def character():
         print(f"\033[19;88H{reset}{x7}Level cap reached.{reset}")
     else:
         percent, FILLED = exp_progress
-        EXP_BAR = (FILLED_SEG * FILLED) + (EMPTY_SEG * (BAR_LENGTH - FILLED))
-        print(f"\033[18;86H{reset}{rgb(255,219,187)}{rgb(186,243,219)}✚{xf}\033[18;88H{bold}EXP: {EXP_BAR}{reset} ", end="")
-        if percent < 10:
-            print(f"{xf}{bold}{rgback(0,0,1)}\033[18;94H{percent}%")
-        else:
-            print(f"{xba}{xf}{bold}\033[18;94H{percent}%")
+        percentage = f"{percent}%"
+        EXP_BAR = "".join(
+            (player_bar if index < FILLED else rgback(*(round(value * .22) for value in player_values)))
+            + xf + bold + (percentage[index] if index < len(percentage) else " ")
+            for index in range(BAR_LENGTH)
+        )
+        print(f"\033[18;86H{reset}{rgb(186,243,219)}✚{xf}\033[18;88H{bold}EXP: {EXP_BAR}{reset} ", end="")
         print(f"\033[19;93H{reset}{x7}{rgb(186,243,219)}↑ {bold}{format_number(EXP)}/{format_number(EXP_NEEDED)} {reset}XP to get level {player.level+1}{reset} ")
     print(f"""
 [15;20H{item.type} {xlyellow}Attack{reset}{x8}.....{bold}{xe}{char_round(round(totaldmg))}{reset}
@@ -433,10 +465,35 @@ def character():
 [17;20H❤️ {xc}Health{reset}{x8}.....{bold}{xlred}{char_round(round(totalhp))}{reset}
 """.strip().replace("\n",""),end="",flush=True)
     del hpsymbol1,hpsymbol2,hpsymbol3,hpsymbol4,hpsymbol5,hpsymbol6,hpsymbol7, atksymbol1,atksymbol2,atksymbol3,atksymbol4,atksymbol5,atksymbol6,atksymbol7,defsymbol1,defsymbol2,defsymbol3,defsymbol4,defsymbol5,defsymbol6,defsymbol7,lvsymbol1,lvsymbol2,lvsymbol3,lvsymbol4,lvsymbol5,lvsymbol6,lvsymbol7
+    draw_character_navigation(1)
+    from Scripts.functions import setting
     while True:
-        k = key()
+        k = key(mouse=getattr(setting, "mouse_controls", False))
+        if isinstance(k, dict):
+            event = k.get("event")
+            x = k.get("x", -1)
+            y = k.get("y", -1)
+            if event == "down" and k.get("button") == "left":
+                if 2 <= x < 39 and 26 <= y < 34:
+                    k = str((y - 26) // 2 + 1)
+                else:
+                    continue
+            elif event == "wheel" and 2 <= x < 39 and 25 <= y < 36:
+                delta = k.get("delta", 0)
+                if delta == 0:
+                    continue
+                target = 1 + (-1 if delta > 0 else 1)
+                k = str(max(1, min(4, target)))
+            else:
+                continue
+        if not isinstance(k, str):
+            continue
         if k.lower() == bind.back or k.lower() == "esc":
             game.goto = house
+            return
+        if k.lower() == "4":
+            d.character_view = 4
+            game.goto = character
             return
         if k.lower() == bind.back or k.lower() == "2":
             d.character_view = 2
@@ -450,91 +507,184 @@ def character():
             return
 
 
-def draw_equipment_title_bar():
-    from Scripts.functions import bold, read, reset, visible_len, x7, xf
-
-
-    boxwidth = 25
-    playername = read("General/playername", default="Player")
-    playernamd = f"{playername} › Equipment "
-    length = visible_len(playernamd)
-    pad = (boxwidth - length) // 2 + 1
-    spaces = " " * max(pad, 0)
-    centered = spaces + playernamd
-    print(f"""
-[1;1H{reset}
-[2;17H#3{x7}╭───────────────────────────╮
-[3;17H#4{x7}╭───────────────────────────╮
-[4;17H#3{x7}│ {xf}{bold}{centered}       {reset}
-[5;17H#4{x7}│ {xf}{bold}{centered}       {reset}
-[6;17H#3{x7}╰───────────────────────────╯
-[7;17H#4{x7}╰───────────────────────────╯
-[4;45H#3{x7}│ {reset}{x7}{bold}{reset}
-[5;45H#4{x7}│ {reset}{x7}{bold}{reset}
-""".strip().replace("\n", ""), end="", flush=True)
-
-
-def equipped_fragment_summary_lines():
-    from Scripts.functions import FRAGMENT_EQUIPPED_OBJECTS, get_fragment_bonuses
-
-
-    slot_lines = []
-    for slot in FRAGMENT_SLOTS:
-        equipped_fragment = FRAGMENT_EQUIPPED_OBJECTS[slot]
-        if getattr(equipped_fragment, "name", None):
-            slot_lines.append(
-                f"{slot}: {equipped_fragment.name} "
-                f"(Lv {equipped_fragment.level})"
-            )
+def equipment_number(value):
+    from decimal import Decimal, ROUND_CEILING, InvalidOperation
+    try:
+        number = Decimal(str(round(float(value), 10))).quantize(Decimal("0.01"), rounding=ROUND_CEILING)
+        if number % 1:
+            return format(number, 'f').rstrip('0').rstrip('.')
         else:
-            slot_lines.append(f"{slot}: Empty")
-    bonuses = get_fragment_bonuses()
-    set_lines = [
-        f"{label}: {effect}"
-        for label, effect in bonuses["active_set_details"]
+            return str(int(number))
+    except (InvalidOperation, ValueError, TypeError):
+        return "0"
+
+
+def equipment_excerpt(text, width):
+    from Scripts.Screens.terminal_frame import cell_width
+    text = " ".join(str(text or "None").split())
+    if sum(cell_width(char) for char in text) <= width:
+        return text
+    result = ""
+    for char in text:
+        if sum(cell_width(c) for c in result + char) > width - 3:
+            break
+        result += char
+    return result.rstrip() + "..."
+
+
+def draw_equipment_panels():
+    from Scripts.functions import (
+        armor, head, item, FRAGMENT_EQUIPPED_OBJECTS, FRAGMENT_SETS, bold, reset, rgb, x7, x8, xa, xb, xf,
+        xlred, xlyellow, visible_len, format_fragment_set_effect, scale_fragment_bonus,
+    )
+    from Scripts.Screens.inventory_screen import inv_type_icon
+    from Scripts.Screens.terminal_frame import cell_width, fit_text, terminal_frame
+    from Scripts.encounters import TRAIT_DESCRIPTIONS
+    colors = (rgb(255, 219, 187), rgb(173, 216, 225), rgb(255, 203, 204), rgb(186, 243, 219))
+    rarity_names = {"08": "Common", "02": "Rare", "03": "Special", "0d": "Legendary", "0e": "Divine",
+                    "07": "Special", "0b": "Rare", "0c": "Special"}
+
+
+
+
+    equipment_panels = [
+        [item, 8, 25, 42, 41, colors[0], "Weapon", True],
+        [head, 26, 36, 42, 41, colors[1], "Helmet", False],
+        [armor, 26, 36, 84, 43, colors[2], "Armor", False],
+        [None, 8, 25, 84, 43, colors[3], "🧩 Set bonuses", False],
     ]
-    if not set_lines:
-        set_lines = ["No active set bonuses"]
-    return slot_lines, set_lines
+    with terminal_frame():
+        for obj, top, bottom, col, width, color, fallback, weapon in equipment_panels:
+            name = getattr(obj, "name", None)
+            if obj is None:
+                title = fallback
+            else:
+                title = inv_type_icon(obj) + " " + str(name or fallback)
+            print(f"\x1b[{top};{col}H{fit_text(color + '╭' + '─' * (width - 2) + '╮', width)}{reset}", end='')
+            for row in range(top + 1, bottom):
+                print(f"\x1b[{row};{col}H{fit_text(color + '│' + ' ' * (width - 2) + '│', width)}{reset}", end='')
+            print(f"\x1b[{bottom};{col}H{fit_text(color + '╰' + '─' * (width - 2) + '╯', width)}{reset}", end='')
+            title = equipment_excerpt(title, width - 6)
+            heading = "┤ " + title + " ├"
+            print(f"\x1b[{top};{col + 1}H{fit_text(color + bold + heading + '─' * max(0, width - 2 - visible_len(heading)) + reset, width - 2)}{reset}", end='')
+            if obj is None:
+                continue
+            inner = width - 4
+            if not name:
+                print(f"\x1b[{top + 2};{col + 2}H{fit_text(x7 + 'No item equipped', inner)}{reset}", end='')
+                continue
+            rarity = rarity_names.get(getattr(obj, "rarity", ""), "Common")
+            data_rows = [[top + 2, "☆ Rarity", rarity]]
+            if weapon:
+                stats = [("⇲ Base ATK", equipment_number(getattr(obj, "atk", 0))),
+                         ("𐫰 Crit DMG", equipment_number(getattr(obj, "atkcrit", 0)) + "%"),
+                         ("🟃 Substat", equipment_number(getattr(obj, "substat_value", 0)) + " " + str(getattr(obj, "substat", "None"))),
+                         ("⌬ Level", str(getattr(obj, "level", 0))),
+                         ("♆ Growth", equipment_number(100 * float(getattr(obj, "level_power", 0))) + "%"),
+                         ("♅ Refinement", str(getattr(obj, "refine", 0)) + "/3")]
+                rows = (top + 5, top + 6, top + 7, top + 9, top + 10, top + 11)
+            else:
+                stats = [("◇ Base DEF", equipment_number(getattr(obj, "defense", 0))),
+                         ("⌬ Level", str(getattr(obj, "level", 0))),
+                         ("♆ Growth", equipment_number(100 * float(getattr(obj, "level_power", 0))) + "%")]
+                rows = (top + 4, top + 5, top + 6)
+            for row, (label, value) in zip(rows, stats):
+                data_rows.append([row, label, value])
+            data_col = col + 3
+            data_width = inner - 1
+            data_color = color
+            for data_row, label, value in data_rows:
+                label_width = sum((cell_width(char) for char in label))
+                value_column = 18
+                value = equipment_excerpt(value, data_width - value_column)
+                dots = '.' * max(2, value_column - label_width)
+                value_color = {colors[0]: xlyellow, colors[1]: xb, colors[2]: xlred, colors[3]: xa}.get(data_color, x7)
+                print(f'\x1b[{data_row};{data_col}H{fit_text(data_color + label + x8 + dots + value_color + bold + value + reset, data_width)}{reset}', end='')
+            ability = str(getattr(obj, "ability", "None") or "None")
+            ability = TRAIT_DESCRIPTIONS.get(ability, ability)
+            import textwrap
+            if weapon:
+                ability_row = top + 13
+            else:
+                ability_row = top + 8
+            text = "Ability: " + ability
+            wrapped = textwrap.wrap(text, width=inner, break_long_words=True, break_on_hyphens=False) or ["Ability: None"]
+            available = bottom - ability_row
+            if len(wrapped) > available:
+                wrapped = wrapped[:available]
+                wrapped[-1] = equipment_excerpt(wrapped[-1] + " ...", inner)
+            for offset, part in enumerate(wrapped):
+                if offset == 0:
+                    styled = bold + 'Ability:' + reset + xf + part[len('Ability:'):]
+                else:
+                    styled = xf + part
+                print(f'\x1b[{ability_row + offset};{col + 2}H{fit_text(xf + styled + reset, inner)}{reset}', end='')
+
+        counts = {}
+        for slot in FRAGMENT_SLOTS:
+            fragment = FRAGMENT_EQUIPPED_OBJECTS[slot]
+            if not getattr(fragment, "name", None):
+                continue
+            name = getattr(fragment, "set_name", getattr(fragment, "set", None))
+            if name in FRAGMENT_SETS:
+                counts[name] = counts.get(name, 0) + 1
+        if not counts:
+            print(f"\x1b[{11};{86}H{fit_text(x7 + 'No sets equipped.', 38)}{reset}", end='')
+            print(f"\x1b[{13};{86}H{fit_text(x7 + 'Equip matching fragments for bonuses.', 38)}{reset}", end='')
+        for index, (name, count) in enumerate(counts.items()):
+            row = 10 + index * 5
+            print(f"\x1b[{row};{86}H{fit_text(colors[3] + bold + f'{name}  ·  {count}/3 equipped' + reset, 38)}{reset}", end='')
+            for offset, pieces in enumerate((2, 3), start=1):
+                effects = FRAGMENT_SETS[name][pieces]
+                description = ", ".join(format_fragment_set_effect(key, scale_fragment_bonus(key, value))
+                                        for key, value in effects.items())
+                unlocked = count >= pieces
+                if unlocked:
+                    ink = colors[3]
+                else:
+                    ink = x7
+                if unlocked:
+                    marker = '✓'
+                else:
+                    marker = '○'
+                data_row = row + offset
+                data_col = 87
+                data_width = 37
+                data_color = ink
+                label = f"{marker} {pieces} pieces"
+                value = description
+                label_width = sum((cell_width(char) for char in label))
+                value_column = 18
+                value = equipment_excerpt(value, data_width - value_column)
+                dots = '.' * max(2, value_column - label_width)
+                value_color = {colors[0]: xlyellow, colors[1]: xb, colors[2]: xlred, colors[3]: xa}.get(data_color, x7)
+                print(f'\x1b[{data_row};{data_col}H{fit_text(data_color + label + x8 + dots + value_color + bold + value + reset, data_width)}{reset}', end='')
 
 
 def character2():
     from Scripts.Screens.house import house
     from Scripts.functions import (
-        armor, background_blocks, bind, bold, d, draw_box_text, game, get_ability, head,
-        italic, item, player, reset, rgb, sound, x7, x8, xa, xb, xd, xe, xf, xlred, xlyellow,
+        background_blocks, bind, bold, d, game, player, reset, rgb, sound,
+        x7, xa, xe, xf, xlyellow,
     )
-
-
-    if getattr(item, "rarity", None) == "08":
-        rarity_indicator = f"{reset}{x7}★ {xf}Common"
-    elif getattr(item, "rarity", None) == "02":
-        rarity_indicator = f"{reset}{xa}★★ {xf}Rare"
-    elif getattr(item, "rarity", None) == "03":
-        rarity_indicator = f"{reset}{xb}★★★ {xf}Special"
-    elif getattr(item, "rarity", None) == "0d":
-        rarity_indicator = f"{reset}{xd}★★★★ {xf}Legendary"
-    else:
-        rarity_indicator = f"{reset}{xe}★★★★★ {xf}Divine"
-
-    draw_equipment_title_bar()
+    draw_character_title()
     print(background_blocks(f"""
 [08;3H{xf}{bold}╭────────────────────────────────────╮{reset}
 [09;3H{xf}{bold}│                                    │{reset}
-[10;3H{xf}{bold}│ {player.color}   ██████                        {xf}  │{reset}
-[11;3H{xf}{bold}│ {player.color} ██      ██                      {xf}  │{reset}
-[12;3H{xf}{bold}│ {player.color} ██ •  • ██                      {xf}  │{reset}
-[13;3H{xf}{bold}│ {player.color} ██      ██                      {xf}  │{reset}
-[14;3H{xf}{bold}│ {player.color}   ██████                        {xf}  │{reset}
-[15;3H{xf}{bold}│ {player.color}     ██                          {xf}  │{reset}
-[16;3H{xf}{bold}│ {player.color}     ██    ██                    {xf}  │{reset}
-[17;3H{xf}{bold}│ {player.color}     ██  ██                      {xf}  │{reset}
-[18;3H{xf}{bold}│ {player.color}  ███████                        {xf}  │{reset}
-[19;3H{xf}{bold}│ {player.color}██   ██                          {xf}  │{reset}
-[20;3H{xf}{bold}│ {player.color}     ██                          {xf}  │{reset}
-[21;3H{xf}{bold}│ {player.color}     ██                          {xf}  │{reset}
-[22;3H{xf}{bold}│ {player.color}   ██  ██                        {xf}  │{reset}
-[23;3H{xf}{bold}│ {player.color} ██      ██                      {xf}  │{reset}
+[10;3H{xf}{bold}│ {player.color}            ██████               {xf}  │{reset}
+[11;3H{xf}{bold}│ {player.color}          ██      ██             {xf}  │{reset}
+[12;3H{xf}{bold}│ {player.color}          ██ •  • ██             {xf}  │{reset}
+[13;3H{xf}{bold}│ {player.color}          ██      ██             {xf}  │{reset}
+[14;3H{xf}{bold}│ {player.color}            ██████               {xf}  │{reset}
+[15;3H{xf}{bold}│ {player.color}              ██                 {xf}  │{reset}
+[16;3H{xf}{bold}│ {player.color}              ██    ██           {xf}  │{reset}
+[17;3H{xf}{bold}│ {player.color}              ██  ██             {xf}  │{reset}
+[18;3H{xf}{bold}│ {player.color}           ███████               {xf}  │{reset}
+[19;3H{xf}{bold}│ {player.color}         ██   ██                 {xf}  │{reset}
+[20;3H{xf}{bold}│ {player.color}              ██                 {xf}  │{reset}
+[21;3H{xf}{bold}│ {player.color}              ██                 {xf}  │{reset}
+[22;3H{xf}{bold}│ {player.color}            ██  ██               {xf}  │{reset}
+[23;3H{xf}{bold}│ {player.color}          ██      ██             {xf}  │{reset}
 [24;3H{xf}{bold}│                                    │{reset}
 [25;3H{xf}{bold}╰────────────────────────────────────╯{reset}
 [26;3H{x7}{bold}╭────────────────────────────────────╮
@@ -548,88 +698,39 @@ def character2():
 [34;3H{x7}{bold}│                                    │
 [35;3H{x7}{bold}│ {reset}{xf}🔢 {xlyellow}{bold}[5] {reset}{xe}{xf}-{xe} Lifetime stats{reset}{x7}{bold}            │
 
-[08;42H{xf}{bold}{RGB}255;219;187m╭───────────────────────────────────────╮ {RGB}186;243;219m╭─────────────────────────────────────────╮
-[09;42H{xf}{bold}{RGB}255;219;187m│                                       │ {RGB}186;243;219m│                                         │
-[10;42H{xf}{bold}{RGB}255;219;187m│                                       │ {RGB}186;243;219m│                                         │
-[11;42H{xf}{bold}{RGB}255;219;187m│                                       │ {RGB}186;243;219m│                                         │
-[12;42H{xf}{bold}{RGB}255;219;187m│                                       │ {RGB}186;243;219m│                                         │
-[13;42H{xf}{bold}{RGB}255;219;187m│                                       │ {RGB}186;243;219m│                                         │
-[14;42H{xf}{bold}{RGB}255;219;187m│                                       │ {RGB}186;243;219m│                                         │
-[15;42H{xf}{bold}{RGB}255;219;187m│                                       │ {RGB}186;243;219m│                                         │
-[16;42H{xf}{bold}{RGB}255;219;187m│                                       │ {RGB}186;243;219m│                                         │
-[17;42H{xf}{bold}{RGB}255;219;187m│                                       │ {RGB}186;243;219m│                                         │
-[18;42H{xf}{bold}{RGB}255;219;187m│                                       │ {RGB}186;243;219m│                                         │
-[19;42H{xf}{bold}{RGB}255;219;187m│                                       │ {RGB}186;243;219m│                                         │
-[20;42H{xf}{bold}{RGB}255;219;187m│                                       │ {RGB}186;243;219m│                                         │
-[21;42H{xf}{bold}{RGB}255;219;187m│                                       │ {RGB}186;243;219m│                                         │
-[22;42H{xf}{bold}{RGB}255;219;187m│                                       │ {RGB}186;243;219m│                                         │
-[23;42H{xf}{bold}{RGB}255;219;187m│                                       │ {RGB}186;243;219m│                                         │
-[24;42H{xf}{bold}{RGB}255;219;187m│                                       │ {RGB}186;243;219m│                                         │
-[25;42H{xf}{bold}{RGB}255;219;187m╰───────────────────────────────────────╯ {RGB}186;243;219m╰─────────────────────────────────────────╯
-[08;43H{RGB}255;219;187m{bold}┤ {item.type} {item.name if item.name is not None else "Weapon"} ├
-[08;85H{RGB}186;243;219m{bold}┤ 🧩 Fragments ├
-[26;42H{RGB}173;216;225m╭───────────────────────────────────────╮ {RGB}255;203;204m╭─────────────────────────────────────────╮
-[27;42H{RGB}173;216;225m│                                       │ {RGB}255;203;204m│                                         │
-[28;42H{RGB}173;216;225m│                                       │ {RGB}255;203;204m│                                         │
-[29;42H{RGB}173;216;225m│                                       │ {RGB}255;203;204m│                                         │
-[30;42H{RGB}173;216;225m│                                       │ {RGB}255;203;204m│                                         │
-[31;42H{RGB}173;216;225m│                                       │ {RGB}255;203;204m│                                         │
-[32;42H{RGB}173;216;225m│                                       │ {RGB}255;203;204m│                                         │
-[33;42H{RGB}173;216;225m│                                       │ {RGB}255;203;204m│                                         │
-[34;42H{RGB}173;216;225m│                                       │ {RGB}255;203;204m│                                         │
-[35;42H{RGB}173;216;225m│                                       │ {RGB}255;203;204m│                                         │
-[26;43H{RGB}173;216;225m{bold}┤ 🪖 {head.name if head.name is not None else "Head"} ├
-[26;85H{RGB}255;203;204m{bold}┤ 👘 {armor.name if armor.name is not None else "Armor"} ├
-[36;42H{RGB}173;216;225m╰───────────────────────────────────────╯ {RGB}255;203;204m╰─────────────────────────────────────────╯
 [36;3H{x7}╰────────────────────────────────────╯{reset}
-
-
-[10;45H{reset}☆ 
-[10;47H{RGB}255;219;187mRarity: {x8}{xlyellow}{bold}{rarity_indicator}{reset}
-
-[11;45H{reset}⇝ 
-[11;47H{RGB}255;219;187m{italic}"{item.description}"{reset}
-
-[13;45H{reset}⇲ 
-[13;47H{RGB}255;219;187mBase ATK{x8}-------------{xlyellow}{bold}{item.atk}{reset}
-[14;45H{reset}𐫰 
-[14;47H{RGB}255;219;187mCrit DMG{x8}-------------{xlyellow}{bold}{item.atkcrit}%{reset}
-[15;45H{reset}🟃 
-[15;47H{RGB}255;219;187mSubstat{x8}--------------{xlyellow}{bold}{item.substat_value}{"% Regen" if item.substat == "Regeneration" else f" {item.substat}"}{reset}
-
-[17;45H{reset}⌬ 
-[17;47H{RGB}255;219;187mLevel{x8}----------------{xlyellow}{bold}{item.level}{reset}{RGB}255;219;187m/{max(1,player.level//4)}{reset}
-[18;45H{reset}♆ 
-[18;47H{RGB}255;219;187mLevel Power{x8}----------{xlyellow}{bold}{100*item.level_power}×{reset}
-[19;45H{reset}♅ 
-[19;47H{RGB}255;219;187mRefinement{x8}-----------{xlyellow}{bold}Tier {item.refine}{reset}{RGB}255;219;187m/3{reset}
-
-[10;87H{reset}⌬ 
-[10;89H{RGB}186;243;219mSkill Lv.{x8}-----{xa}{bold}woo!{reset}
-
-
-[28;45H{reset}◇ 
-[28;47H{RGB}173;216;225mBase DEF{x8}------{xb}{bold}again{reset}
-
-[28;87H{reset}↺ 
-[28;89H{RGB}255;203;204mRegeneration{x8}----{xlred}{bold}random text{reset}
-
-
-
-
 """).strip().replace("\n",""),end="",flush=True)
-    slot_lines, set_lines = equipped_fragment_summary_lines()
-    for row, text in zip((10, 12, 14), slot_lines):
-        print(f"\033[{row};87H{reset}{RGB}186;243;219m{text[:38]:<38}{reset}")
-    for row, text in enumerate(set_lines[:2], start=17):
-        print(f"\033[{row};87H{reset}{x7}{text[:38]:<38}{reset}")
-    full_ability = get_ability(getattr(item, "name", None))
-    draw_box_text(f"→ {full_ability}", 21,45, 23,79)
+    draw_character_navigation(2)
+    draw_equipment_panels()
+    from Scripts.functions import setting
     while True:
-        k = key()
+        k = key(mouse=getattr(setting, "mouse_controls", False))
+        if isinstance(k, dict):
+            event = k.get("event")
+            x = k.get("x", -1)
+            y = k.get("y", -1)
+            if event == "down" and k.get("button") == "left":
+                if 2 <= x < 39 and 26 <= y < 34:
+                    k = str((y - 26) // 2 + 1)
+                else:
+                    continue
+            elif event == "wheel" and 2 <= x < 39 and 25 <= y < 36:
+                delta = k.get("delta", 0)
+                if delta == 0:
+                    continue
+                target = 2 + (-1 if delta > 0 else 1)
+                k = str(max(1, min(4, target)))
+            else:
+                continue
+        if not isinstance(k, str):
+            continue
         if k.lower() == bind.back or k.lower() == "esc":
             sound("map_switch3")
             game.goto = house
+            return
+        if k.lower() == "4":
+            d.character_view = 4
+            game.goto = character
             return
         if k.lower() == bind.back or k.lower() == "1":
             d.character_view = 1
@@ -651,40 +752,26 @@ def character3():
     )
 
 
-    boxwidth = 25
-    playername=read("General/playername")
-    playernamd = f"{playername} › Abilities "
-    length = visible_len(playernamd)
-    pad = (boxwidth - length) // 2 + 1
-    spaces = " " * max(pad, 0)
-    centered = spaces + playernamd
     number = 1
+    draw_character_title()
     print(background_blocks(f"""
 [1;{number}H{reset}
-[2;17H#3{x7}╭───────────────────────────╮
-[3;17H#4{x7}╭───────────────────────────╮
-[4;17H#3{x7}│ {xf}{bold}{centered}       {reset}
-[5;17H#4{x7}│ {xf}{bold}{centered}       {reset}
-[6;17H#3{x7}╰───────────────────────────╯
-[7;17H#4{x7}╰───────────────────────────╯
-[4;45H#3{x7}│ {reset}{x7}{bold}{reset}
-[5;45H#4{x7}│ {reset}{x7}{bold}{reset}
 [08;3H{xf}{bold}╭────────────────────────────────────╮{reset}
 [09;3H{xf}{bold}│                                    │{reset}
-[10;3H{xf}{bold}│ {player.color}   ██████                        {xf}  │{reset}
-[11;3H{xf}{bold}│ {player.color} ██      ██                      {xf}  │{reset}
-[12;3H{xf}{bold}│ {player.color} ██ •  • ██                      {xf}  │{reset}
-[13;3H{xf}{bold}│ {player.color} ██      ██                      {xf}  │{reset}
-[14;3H{xf}{bold}│ {player.color}   ██████                        {xf}  │{reset}
-[15;3H{xf}{bold}│ {player.color}     ██                          {xf}  │{reset}
-[16;3H{xf}{bold}│ {player.color}     ██    ██                    {xf}  │{reset}
-[17;3H{xf}{bold}│ {player.color}     ██  ██                      {xf}  │{reset}
-[18;3H{xf}{bold}│ {player.color}  ███████                        {xf}  │{reset}
-[19;3H{xf}{bold}│ {player.color}██   ██                          {xf}  │{reset}
-[20;3H{xf}{bold}│ {player.color}     ██                          {xf}  │{reset}
-[21;3H{xf}{bold}│ {player.color}     ██                          {xf}  │{reset}
-[22;3H{xf}{bold}│ {player.color}   ██  ██                        {xf}  │{reset}
-[23;3H{xf}{bold}│ {player.color} ██      ██                      {xf}  │{reset}
+[10;3H{xf}{bold}│ {player.color}            ██████               {xf}  │{reset}
+[11;3H{xf}{bold}│ {player.color}          ██      ██             {xf}  │{reset}
+[12;3H{xf}{bold}│ {player.color}          ██ •  • ██             {xf}  │{reset}
+[13;3H{xf}{bold}│ {player.color}          ██      ██             {xf}  │{reset}
+[14;3H{xf}{bold}│ {player.color}            ██████               {xf}  │{reset}
+[15;3H{xf}{bold}│ {player.color}              ██                 {xf}  │{reset}
+[16;3H{xf}{bold}│ {player.color}              ██    ██           {xf}  │{reset}
+[17;3H{xf}{bold}│ {player.color}              ██  ██             {xf}  │{reset}
+[18;3H{xf}{bold}│ {player.color}           ███████               {xf}  │{reset}
+[19;3H{xf}{bold}│ {player.color}         ██   ██                 {xf}  │{reset}
+[20;3H{xf}{bold}│ {player.color}              ██                 {xf}  │{reset}
+[21;3H{xf}{bold}│ {player.color}              ██                 {xf}  │{reset}
+[22;3H{xf}{bold}│ {player.color}            ██  ██               {xf}  │{reset}
+[23;3H{xf}{bold}│ {player.color}          ██      ██             {xf}  │{reset}
 [24;3H{xf}{bold}│                                    │{reset}
 [25;3H{xf}{bold}╰────────────────────────────────────╯{reset}
 [26;3H{x7}{bold}╭────────────────────────────────────╮
@@ -733,21 +820,46 @@ def character3():
 [36;42H{RGB}173;216;225m╰───────────────────────────────────────╯ {RGB}255;203;204m╰─────────────────────────────────────────╯
 [36;3H{x7}╰────────────────────────────────────╯{reset}
 """).strip().replace("\n",""),end="",flush=True)
-    
 
-    if player.playerclass.lower() == "warrior":
-        pass
-    
-    
+
+    draw_character_navigation(3)
+    from Scripts.functions import setting
     while True:
-        k = key()
+        k = key(mouse=getattr(setting, "mouse_controls", False))
+        if isinstance(k, dict):
+            event = k.get("event")
+            x = k.get("x", -1)
+            y = k.get("y", -1)
+            if event == "down" and k.get("button") == "left":
+                if 2 <= x < 39 and 26 <= y < 34:
+                    k = str((y - 26) // 2 + 1)
+                else:
+                    continue
+            elif event == "wheel" and 2 <= x < 39 and 25 <= y < 36:
+                delta = k.get("delta", 0)
+                if delta == 0:
+                    continue
+                target = 3 + (-1 if delta > 0 else 1)
+                k = str(max(1, min(4, target)))
+            else:
+                continue
+        if not isinstance(k, str):
+            continue
         if k.lower() == bind.back or k.lower() == "esc":
             sound("map_switch3")
             game.goto = house
             return
+        if k.lower() == "4":
+            d.character_view = 4
+            game.goto = character
+            return
         if k.lower() == bind.back or k.lower() == "1":
             d.character_view = 1
             sound("map_switch3")
+            game.goto = character
+            return
+        if k.lower() == "4":
+            d.character_view = 4
             game.goto = character
             return
         if k.lower() == bind.back or k.lower() == "2":
@@ -755,3 +867,195 @@ def character3():
             sound("map_switch3")
             game.goto = character
             return
+
+
+def draw_personalization(selected, channel):
+    from Scripts.Screens.terminal_frame import terminal_frame
+    with terminal_frame():
+        from Scripts.functions import background_blocks, bold, d, player, reset, rgb, rgback, x7, xa, xe, xf, xlyellow
+        from Scripts.player_colors import PALETTE, color_values
+        from Scripts.Screens.terminal_frame import cell_width, fit_text
+        import colorsys
+
+        player.color = rgb(*color_values(player))
+        draw_character_title()
+        print(background_blocks(f"""
+[08;3H{xf}{bold}╭────────────────────────────────────╮{reset}
+[09;3H{xf}{bold}│                                    │{reset}
+[10;3H{xf}{bold}│ {player.color}            ██████               {xf}  │{reset}
+[11;3H{xf}{bold}│ {player.color}          ██      ██             {xf}  │{reset}
+[12;3H{xf}{bold}│ {player.color}          ██ •  • ██             {xf}  │{reset}
+[13;3H{xf}{bold}│ {player.color}          ██      ██             {xf}  │{reset}
+[14;3H{xf}{bold}│ {player.color}            ██████               {xf}  │{reset}
+[15;3H{xf}{bold}│ {player.color}              ██                 {xf}  │{reset}
+[16;3H{xf}{bold}│ {player.color}              ██    ██           {xf}  │{reset}
+[17;3H{xf}{bold}│ {player.color}              ██  ██             {xf}  │{reset}
+[18;3H{xf}{bold}│ {player.color}           ███████               {xf}  │{reset}
+[19;3H{xf}{bold}│ {player.color}         ██   ██                 {xf}  │{reset}
+[20;3H{xf}{bold}│ {player.color}              ██                 {xf}  │{reset}
+[21;3H{xf}{bold}│ {player.color}              ██                 {xf}  │{reset}
+[22;3H{xf}{bold}│ {player.color}            ██  ██               {xf}  │{reset}
+[23;3H{xf}{bold}│ {player.color}          ██      ██             {xf}  │{reset}
+[24;3H{xf}{bold}│                                    │{reset}
+[25;3H{xf}{bold}╰────────────────────────────────────╯{reset}
+[26;3H{x7}{bold}╭────────────────────────────────────╮
+[27;3H{x7}{bold}│ {reset}{xf}📊 {xlyellow}{bold}[1] {reset}{xf}-{xe} Attributes               {xf}{x7}{bold} │
+[28;3H{x7}{bold}│                                    │
+[29;3H{x7}{bold}│ {reset}{xf}📦 {xlyellow}{bold}[2]{reset}{xe} {xf}-{xe} Equipment & fragments     {x7}{bold}│
+[30;3H{x7}{bold}│                                    │{reset}
+[31;3H{x7}{bold}│ {reset}{xf}{getattr(d, "classicon", "🪖")} {xlyellow}{bold}[3]{reset}{xe} {xf}-{xe} Classes & skill tree      {x7}{bold}│
+[32;3H{x7}{bold}│                                    │
+[33;3H{x7}{bold}│ {reset}{xf}✅ {rgb(197, 229, 200)}{bold}[4]{reset}{xe} {xf}-{xa} Character personalization {x7}{bold}│
+[34;3H{x7}{bold}│                                    │
+[35;3H{x7}{bold}│ {reset}{xf}🔢 {xlyellow}{bold}[5] {reset}{xe}{xf}-{xe} Lifetime stats{reset}{x7}{bold}            │
+
+[36;3H{x7}╰────────────────────────────────────╯{reset}
+""").strip().replace("\n",""),end="",flush=True)
+        draw_character_navigation(4)
+        options = [(1, "Automatic")] + [(level, name) for level, name, _ in PALETTE] + [(100, "Custom RGB")]
+        accent = rgb(186, 243, 219)
+        muted = rgb(148, 148, 148)
+        active = int(getattr(player, "color_choice", 0))
+        if selected == 0:
+            preview = next((values for level, _, values in reversed(PALETTE) if player.level >= level))
+        else:
+            if selected <= len(PALETTE):
+                preview = PALETTE[selected - 1][2]
+            else:
+                preview = (getattr(player, 'custom_color', 12180711) >> 16 & 255, getattr(player, 'custom_color', 12180711) >> 8 & 255, getattr(player, 'custom_color', 12180711) & 255)
+
+        print(f"\x1b[{8};{42}H{fit_text(accent + '╭' + '─' * 82 + '╮', 84)}{reset}", end='')
+        for row in range(9, 36):
+            print(f"\x1b[{row};{42}H{fit_text(accent + '│' + ' ' * 82 + '│', 84)}{reset}", end='')
+        print(f"\x1b[{36};{42}H{fit_text(accent + '╰' + '─' * 82 + '╯', 84)}{reset}", end='')
+        heading = "┤ 🎨 Character personalization ├"
+        heading_width = sum(cell_width(char) for char in heading)
+        print(f"\x1b[{8};{43}H{fit_text(accent + bold + heading + '─' * max(0, 82 - heading_width), 82)}{reset}", end='')
+        print(f"\x1b[{10};{45}H{fit_text(accent + bold + '✦  YOUR COLOR' + reset + muted + '   ·   Unlock a new color every 5 levels', 76)}{reset}", end='')
+        level, name = options[selected]
+        if player.level < level:
+            state = 'Locked · unlocks at level ' + str(level)
+        else:
+            if selected == active:
+                state = 'Selected'
+            else:
+                state = 'Press Enter to select'
+        print(f"\x1b[{12};{45}H{fit_text(rgb(*preview) + bold + '████  ' + name + reset + '   ' + muted + state, 76)}{reset}", end='')
+        print(f"\x1b[{14};{45}H{fit_text(accent + '◇  COLOR COLLECTION' + reset + f'   {min(21, 1 + player.level // 5)}/21 unlocked', 76)}{reset}", end='')
+        for index, (required, label) in enumerate(options):
+            col = 45 + (index % 3) * 25
+            row = 16 + (index // 3)
+            locked = player.level < required
+            if 1 <= index <= len(PALETTE):
+                swatch = PALETTE[index - 1][2]
+            else:
+                swatch = preview
+            if active == index:
+                check = ' ✓'
+            else:
+                check = ''
+            if locked:
+                suffix = f' {required}'
+            else:
+                suffix = check
+            if selected == index:
+                background = rgback(82, 94, 101)
+            else:
+                background = rgback(48, 53, 62)
+            if locked:
+                ink = muted
+            else:
+                ink = rgb(*swatch)
+            if selected == index:
+                marker = '▶'
+            else:
+                marker = ' '
+            label_text = f"{marker} {label}{suffix}"
+            pill = background + ink + (bold if selected == index else "") + " " + label_text + " " + reset
+            print(f'\x1b[{row};{col}H{fit_text(pill, 24)}{reset}', end='')
+        if selected == len(PALETTE) + 1:
+            packed = getattr(player, "custom_color", 0xb9dce7)
+            channels = [(packed >> 16) & 255, (packed >> 8) & 255, packed & 255]
+            hue = "".join(rgb(*[round(c * 255) for c in colorsys.hsv_to_rgb(i / 30, .55, .92)]) + "█" for i in range(30))
+            print(f"\x1b[{25};{45}H{fit_text(accent + 'CUSTOM COLOR' + reset + '   ' + hue, 76)}{reset}", end='')
+            values = "   ".join(("[" + label + " " + str(value) + "]" if i == channel else label + " " + str(value)) for i, (label, value) in enumerate(zip(("R", "G", "B"), channels)))
+            print(f'\x1b[{27};{45}H{fit_text(xf + values + reset, 76)}{reset}', end='')
+            print(f"\x1b[{29};{45}H{fit_text(muted + 'H hue · R/G/C channel · Left/Right adjust', 76)}{reset}", end='')
+        else:
+            next_unlock = next(((lv, label) for lv, label, _ in PALETTE if lv > player.level), None)
+            if next_unlock:
+                info = f'Next unlock: {next_unlock[1]} at level {next_unlock[0]}'
+            else:
+                info = 'All presets unlocked · Custom RGB is available'
+            print(f'\x1b[{26};{45}H{fit_text(muted + info, 76)}{reset}', end='')
+            print(f"\x1b[{28};{45}H{fit_text(muted + 'Automatic follows your level; presets stay until you change them.', 76)}{reset}", end='')
+        print(f"\x1b[{31};{45}H{fit_text(muted + '─' * 76, 76)}{reset}", end='')
+        print(f"\x1b[{33};{45}H{fit_text(xlyellow + bold + '↑ ↓ ← →' + reset + xf + ' Browse   ' + xlyellow + bold + 'Enter' + reset + xf + ' Select   ' + xlyellow + bold + 'B / Esc' + reset + xf + ' Back', 76)}{reset}", end='')
+
+
+def character4():
+    from Scripts.Screens.house import house
+    from Scripts.functions import bind, cls, d, game, player, reset, rgb, setting, sound
+    from Scripts.player_colors import PALETTE, color_values
+
+    selected = max(0, min(len(PALETTE) + 1, getattr(player, "color_choice", 0)))
+    channel = 0
+    import colorsys
+    cls()
+    while True:
+        draw_personalization(selected, channel)
+        options = [(1, "Automatic")] + [(level, name) for level, name, _ in PALETTE] + [(100, "Custom RGB")]
+        pressed = key(mouse=getattr(setting, "mouse_controls", False))
+        if isinstance(pressed, dict):
+            x, y = pressed.get("x", -1), pressed.get("y", -1)
+            if pressed.get("event") == "down" and pressed.get("button") == "left":
+                if 2 <= x < 39 and 26 <= y < 34:
+                    pressed = str((y - 26) // 2 + 1)
+                elif 44 <= x < 119 and 15 <= y < 23:
+                    target = (y - 15) * 3 + (x - 44) // 25
+                    if target < len(options):
+                        selected = target
+                        pressed = "enter"
+                    else:
+                        continue
+                else:
+                    continue
+            else:
+                continue
+        if not isinstance(pressed, str):
+            continue
+        pressed = pressed.lower()
+        if pressed in (bind.back.lower(), "esc"):
+            game.goto = house
+            return
+        if pressed in ("1", "2", "3"):
+            d.character_view = int(pressed)
+            game.goto = character
+            return
+        if pressed in ("up", "down"):
+            selected = max(0, min(len(options) - 1, selected + (-3 if pressed == "up" else 3)))
+        elif pressed in ("left", "right") and selected != len(PALETTE) + 1:
+            selected = max(0, min(len(options) - 1, selected + (-1 if pressed == "left" else 1)))
+        elif pressed in ("h", "r", "g", "c") and selected == len(PALETTE) + 1:
+            channel = ("r", "g", "c", "h").index(pressed)
+        elif pressed in ("left", "right") and selected == len(PALETTE) + 1 and player.level >= 100:
+            packed = getattr(player, "custom_color", 0xb9dce7)
+            values = [(packed >> 16) & 255, (packed >> 8) & 255, packed & 255]
+            if channel == 3:
+                h, saturation, brightness = colorsys.rgb_to_hsv(*(v / 255 for v in values))
+                new_values = []
+                for listed_v in colorsys.hsv_to_rgb((h + (-1 if pressed == 'left' else 1) / 72) % 1, max(0.55, saturation), max(0.8, brightness)):
+                    new_values.append(round(listed_v * 255))
+                values = new_values
+            else:
+                values[channel] = max(0, min(255, values[channel] + (-5 if pressed == "left" else 5)))
+            player.custom_color = (values[0] << 16) | (values[1] << 8) | values[2]
+            player.color_choice = selected
+            player.color = rgb(*color_values(player))
+            player.save()
+        elif pressed == "enter" and player.level < options[selected][0]:
+            sound("map_locked")
+        elif pressed == "enter" and player.level >= options[selected][0]:
+            player.color_choice = selected
+            player.color = rgb(*color_values(player))
+            player.save()

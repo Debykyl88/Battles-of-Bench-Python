@@ -45,6 +45,8 @@ VERSION_LABEL = f"{version}.{subversion}-pre1"
 
 CHARACTER_MAX_LEVEL = 100
 
+HEALING_POTION_HEAL_PERCENT = 24
+
 WEAPON_MAX_LEVEL = 25
 
 ARMOR_MAX_LEVEL = 20
@@ -312,8 +314,11 @@ class PlayerData:
         # ───────────── PERSISTENT SCHEMA ─────────────
         # Only keys here will be saved to file
         self._persistent_fields = {
+            "color_choice": 0,
+            "custom_color": 12180711,
             "dust": 0,
             "gems": 0,
+            "healing_potions": 1,
             "level": 1,
             "money": 0,
             "skill_main": 1,
@@ -351,6 +356,8 @@ class PlayerData:
         # Load persistent stats only
         for key, default in self._persistent_fields.items():
             setattr(self, key, self._validated_value(key, data.get(key, default), default))
+        from Scripts.player_colors import color_values
+        self.color = rgb(*color_values(self))
 
     def _validated_value(self, key, value, default):
         if not isinstance(value, int) or isinstance(value, bool):
@@ -358,6 +365,10 @@ class PlayerData:
         minimum = 1 if key == "level" or key == "xpneeded" or key.startswith("skill_") else 0
         if value < minimum:
             return default
+        if key == "color_choice":
+            return min(value, 22)
+        if key == "custom_color":
+            return min(value, 0xffffff)
         if key == "level":
             return min(value, CHARACTER_MAX_LEVEL)
         if key.startswith("skill_"):
@@ -374,7 +385,8 @@ class PlayerData:
             key: getattr(self, key)
             for key in self._persistent_fields.keys()
         }
-
+        from Scripts.player_colors import color_values
+        self.color = rgb(*color_values(self))
         write_file(self._path, json.dumps(data, indent=4))
 
     # ───────────── RESET ─────────────
@@ -417,7 +429,6 @@ class SettingsData:
     _REDUCE_MOTION_OVERRIDES = {
         "animation_speed": 1.0,
         "menu_transitions": False,
-        "disable_startup_animation": True,
         "victory_celebration": 0,
     }
     _REDUCE_MOTION_LOCKED_FIELDS = set(_REDUCE_MOTION_OVERRIDES)
@@ -2071,7 +2082,7 @@ def spawn_fragment(fragment_obj):
     while item_id in existing_ids:
         item_id += 1
     path = fragments_dir / f"item{item_id}.txt"
-    path.write_text(";;".join(fragment_item_parts(fragment_obj)), encoding="utf-8")
+    write_file(path, ";;".join(fragment_item_parts(fragment_obj)))
     return item_id
 
 
@@ -2701,7 +2712,7 @@ def weapon_refinement_preview(item_obj):
         gold_cost = 0
         dust_cost = 0
     else:
-        gold_cost = weapon_refinement_cost(item_obj, target_stage)
+        gold_cost = 0
         dust_cost = WEAPON_REFINEMENT_DUST_BASE_COST * target_stage
 
     return {
@@ -3242,7 +3253,7 @@ def __getattr__(name):
         "Scripts.Screens.console_screen", "Scripts.Screens.house",
         "Scripts.Screens.inventory_screen", "Scripts.Screens.launch_menu",
         "Scripts.Screens.main_menu", "Scripts.Screens.progression",
-        "Scripts.Screens.setup", "Scripts.Settings.screen",
+        "Scripts.Screens.setup", "Scripts.Screens.travel", "Scripts.Settings.screen",
         "Scripts.Tools.debug", "Scripts.Tools.modify",
     ):
         module = import_module(module_name)

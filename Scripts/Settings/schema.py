@@ -11,8 +11,8 @@ from Scripts.Settings.save_data import SETTINGS as SAVE_SETTINGS
 from Scripts.Settings.developer import SETTINGS as DEVELOPER_SETTINGS
 
 
-# Keep the same option definitions and saved attributes, grouped by purpose.
-# Key bindings follow choice controls; actions always finish a page.
+# keep the same option definitions and saved attributes, grouped by purpose.
+# key bindings follow choice controls; actions always finish a page.
 SETTING_TYPE_ORDER = {"slider": 0, "bool": 1, "choice": 2, "keybind": 3, "action": 4}
 
 CATEGORY_NAMES = ["Battles", "Controls", "Look & feel", "Sound & music",
@@ -30,7 +30,7 @@ CATEGORY_DESCRIPTIONS = [
 CATEGORY_SOUNDS = ["setting_battles", "setting_keybinds", "settings_graphics",
                    "settings_music", "setting_accessibility", "switch", "switch"]
 
-# Screen indices are one-based; search result indices are zero-based.
+# screen indices are one-based; search result indices are zero-based.
 BATTLE_CATEGORY = CATEGORY_NAMES.index("Battles") + 1
 CONTROLS_CATEGORY = CATEGORY_NAMES.index("Controls") + 1
 SOUND_CATEGORY = CATEGORY_NAMES.index("Sound & music") + 1
@@ -66,6 +66,9 @@ PERSISTENT_DEFAULTS = {
     for attr, item in SETTINGS_BY_ATTR.items()
     if item.get("persistent", True)
 }
+
+# keep navigation defaults for older saves; these are no longer editable settings.
+PERSISTENT_DEFAULTS.update(menu_up="w", menu_down="s", menu_left="a", menu_right="d")
 
 KEYBIND_DEFAULTS = {
     item["attr"]: item["default"]

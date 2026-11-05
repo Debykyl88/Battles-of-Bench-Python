@@ -17,11 +17,21 @@ from Scripts.console_input import key
 from Scripts.Settings.editor import setting_index_at
 from Scripts.Settings.editor import setting_is_off
 from Scripts.Settings.editor import slider_step_count
+from Scripts.Screens.terminal_frame import render_ansi_title, terminal_frame
 import sys
-from Scripts.console_input import terminal_background
 import time
+import shutil
 from Scripts.Settings.editor import volume_slider_parts
 from Scripts.Settings.editor import volume_value_at_mouse
+
+
+OPTIONS_INFO_TITLE_ART = (
+    "\033[0;31m▄\033[0;90;41m▄▄▄\033[0;31m▄\033[0;37m        \033[0;31m█\033[0;37m  \033[0;90;41m▄\033[0;37m                                        \033[0;31m█\033[0;37m      \033[0;90;41m▄\033[0;37m       \033[0;31m▄\033[0;90;41m▄▄\033[0;37m      \033[0m",
+    "\033[0;31m█\033[0;37m   \033[0;31m█\033[0;37m \033[0;31m▄\033[0;90;41m▄▄▄\033[0;31m▄\033[0;37m \033[0;90;41m▄\033[0;31m█\033[0;90;41m▄\033[0;37m \033[0;31m█\033[0;37m \033[0;31m▄\033[0;90;41m▄▄▄\033[0;31m▄\033[0;37m \033[0;31m█▄\033[0;90;41m▄▄\033[0;31m▄\033[0;37m \033[0;31m▄\033[0;90;41m▄▄▄\033[0;37m        \033[0;31m▄\033[0;90;41m▄▄\033[0;31m▄\033[0;37m \033[0;31m█▄\033[0;90;41m▄▄\033[0;31m▄\033[0;37m \033[0;31m▄\033[0;90;41m▄▄▄\033[0;31m█\033[0;37m      \033[0;31m█\033[0;37m \033[0;31m█▄\033[0;90;41m▄▄\033[0;31m▄\033[0;37m \033[0;31m█▄\033[0;37m  \033[0;31m▄\033[0;90;41m▄▄▄\033[0;31m▄\033[0m",
+    "\033[0;37;41m▒\033[0;37m   \033[0;37;41m▒\033[0;37m \033[0;37;41m▒\033[0;37m   \033[0;37;41m▒\033[0;37m  \033[0;37;41m▒\033[0;37m  \033[0;37;41m▒\033[0;37m \033[0;37;41m▒\033[0;37m   \033[0;37;41m▒\033[0;37m \033[0;37;41m▒\033[0;90m▀\033[0;37m  \033[0;37;41m▒\033[0;37m \033[0;90m▀\033[0;90;41m▄▄▄\033[0;37m▄      \033[0;37;41m▒\033[0;90m▀\033[0;37m \033[0;31m▄\033[0;37;41m▒\033[0;37m \033[0;37;41m▒\033[0;90m▀\033[0;37m  \033[0;37;41m▒\033[0;37m \033[0;37;41m▒\033[0;37m   \033[0;37;41m▒\033[0;37m      \033[0;37;41m▒\033[0;37m \033[0;37;41m▒\033[0;90m▀\033[0;37m  \033[0;37;41m▒\033[0;37m \033[0;37;41m▒\033[0;90m▀\033[0;37m  \033[0;37;41m▒\033[0;37m   \033[0;37;41m▒\033[0m",
+    "\033[0;90m▀\033[0;90;47m▄▄▄\033[0;90m▀\033[0;37m █\033[0;90;47m▄▄▄\033[0;90m▀\033[0;37m  \033[0;90m▀\033[0;90;47m▄\033[0;37m \033[0;90;47m▄\033[0;37m \033[0;90m▀\033[0;90;47m▄▄▄\033[0;90m▀\033[0;37m \033[0;90;47m▄\033[0;37m   \033[0;90;47m▄\033[0;37m \033[0;90;47m▄▄▄▄\033[0;90m▀\033[0;37m      \033[0;90m▀\033[0;90;47m▄▄\033[0;90m▀\033[0;90;47m▄\033[0;37m \033[0;90;47m▄\033[0;37m   \033[0;90;47m▄\033[0;37m \033[0;90m▀\033[0;90;47m▄▄▄▄\033[0;37m      \033[0;90;47m▄\033[0;37m \033[0;90;47m▄\033[0;37m   \033[0;90;47m▄\033[0;37m \033[0;90;47m▄\033[0;37m   \033[0;90m▀\033[0;90;47m▄▄▄\033[0;90m▀\033[0m",
+    "\033[0;37m      \033[0;90;47m▄\033[0;37m                                                                          \033[0m",
+)
 
 
 
@@ -47,10 +57,6 @@ def settings():
     )
 
 
-    d.settings_difficulty_value = setting.battle_difficulty
-    d.settings_extreme_started = None
-    d.settings_value_texts = {}
-    d.settings_value_changes = {}
     d.settings_audio_test_until = 0
     d.settings_unavailable_until = 0
     d.settings_selection = "category"
@@ -68,15 +74,10 @@ def settings():
     d.settings_manual_scroll = False
     settings_editor.clear()
     cls()
-    move(1,1)
-    print(f"""
-#3{x1}                  ╭────────────────────────╮
-#4{x1}                  ╭────────────────────────╮
-#3{x1}                  │   {reset}{xb}⚙ {bold} Options & info {reset}{x1}   │
-#4{x1}                  │   {reset}{xb}⚙ {bold} Options & info {reset}{x1}   │
-#3{x1}                  ╰────────────────────────╯
-#4{x1}                  ╰────────────────────────╯{x7}
-╭───────────────────┬────────────────────────────────────────────────────────────────────────────────────────────────────────╮
+    columns = shutil.get_terminal_size(fallback=(126, 36)).columns
+    print(render_ansi_title(OPTIONS_INFO_TITLE_ART, 2, columns, (122, 195, 230)), end="", flush=True)
+    move(7, 1)
+    print(f"""{x7}╭───────────────────┬────────────────────────────────────────────────────────────────────────────────────────────────────────╮
 │                   │                                                                                                        │
 │                   │                                                                                                        │
 │                   │                                                                                                        │
@@ -128,8 +129,6 @@ def run_settings_action(item):
             return
         setting.reset()
         setting.inventory_last_selections = {}
-        d.settings_value_texts = {}
-        d.settings_value_changes = {}
         settings_editor.message = "All settings reset to defaults."
         sound("REFRESH_AUDIO")
         sound("map_switch3")
@@ -246,7 +245,7 @@ def settings_search():
                     scroll = focus - result_count
             visible = results[scroll:scroll + result_count]
 
-            # keep this window for the next Ctrl/Cmd+F
+            # keep this window for the next ctrl/cmd+f
             d.settings_search_query = query
             d.settings_search_caret = caret
             d.settings_search_focus = focus
@@ -436,599 +435,530 @@ def settings2():
     )
 
 
-    # prepare the settings page
-    category_height = 4
-    category_view_size = 6
-    category_track_height = category_view_size * category_height - 1
-    category_scrollbar_col = 21
-    category_max_scroll = max(0, len(CATEGORY_NAMES) - category_view_size)
-    # prepare category names with their icons
-    CATEGORY_LABELS = []
-    for icon, name in zip(CATEGORY_ICONS, CATEGORY_NAMES):
-        label = icon + " " + name
-        CATEGORY_LABELS.append(f"{label:^19}")
-    d.settings_category_scroll = max(0, min(getattr(d, "settings_category_scroll", 0), category_max_scroll))
-    if not getattr(d, "settings_category_manual_scroll", False):
-        focused_index = d.settings_category - 1
-        if focused_index < d.settings_category_scroll:
-            d.settings_category_scroll = focused_index
-        elif focused_index >= d.settings_category_scroll + category_view_size:
-            d.settings_category_scroll = focused_index - category_view_size + 1
-    visible_categories = CATEGORY_LABELS[d.settings_category_scroll:d.settings_category_scroll + category_view_size]
-    for local_index, label in enumerate(visible_categories):
-        selected = d.settings_category == d.settings_category_scroll + local_index + 1
-        if selected and d.settings_selection == "category":
-            color = rgb(186, 243, 219)
-        elif selected:
-            color = x3
-        else:
-            color = x7
-        style = bold if selected else unbold
-        top = 8 + local_index * category_height
-        for row, text in ((top, " " * 19), (top + 1, label), (top + 2, " " * 19)):
-            move(row, 1)
-            print(f"{reset}{color}{style}│{text}│{reset}", end="")
-        move(top + 3, 1)
-        print(f"{reset}{x7}├{'─' * 19}{'┼' if local_index == category_view_size - 1 else '┤'}{reset}", end="")
-    category_thumb_height = max(2, round(category_track_height * category_view_size / len(CATEGORY_NAMES)))
-    category_thumb_travel = category_track_height - category_thumb_height
-    category_thumb_offset = round(category_thumb_travel * d.settings_category_scroll / max(1, category_max_scroll))
-    for index in range(category_track_height):
-        move(8 + index, category_scrollbar_col)
-        thumb = category_thumb_offset <= index < category_thumb_offset + category_thumb_height
-        print(f"{xlorange}{bold}┃{reset}" if thumb else f"{x8}{unbold}│{reset}", end="")
+    with terminal_frame():
+        # prepare the settings page
+        category_height = 4
+        category_view_size = 6
+        category_track_height = category_view_size * category_height - 1
+        category_scrollbar_col = 21
+        category_max_scroll = max(0, len(CATEGORY_NAMES) - category_view_size)
+        # prepare category names with their icons
+        CATEGORY_LABELS = []
+        for icon, name in zip(CATEGORY_ICONS, CATEGORY_NAMES):
+            label = icon + " " + name
+            CATEGORY_LABELS.append(f"{label:^19}")
+        d.settings_category_scroll = max(0, min(getattr(d, "settings_category_scroll", 0), category_max_scroll))
+        if not getattr(d, "settings_category_manual_scroll", False):
+            focused_index = d.settings_category - 1
+            if focused_index < d.settings_category_scroll:
+                d.settings_category_scroll = focused_index
+            elif focused_index >= d.settings_category_scroll + category_view_size:
+                d.settings_category_scroll = focused_index - category_view_size + 1
+        visible_categories = CATEGORY_LABELS[d.settings_category_scroll:d.settings_category_scroll + category_view_size]
+        for local_index, label in enumerate(visible_categories):
+            selected = d.settings_category == d.settings_category_scroll + local_index + 1
+            if selected and d.settings_selection == "category":
+                color = rgb(186, 243, 219)
+            elif selected:
+                color = x3
+            else:
+                color = x7
+            style = bold if selected else unbold
+            top = 8 + local_index * category_height
+            for row, text in ((top, " " * 19), (top + 1, label), (top + 2, " " * 19)):
+                move(row, 1)
+                print(f"{reset}{color}{style}│{text}│{reset}", end="")
+            move(top + 3, 1)
+            print(f"{reset}{x7}├{'─' * 19}{'┼' if local_index == category_view_size - 1 else '┤'}{reset}", end="")
+        category_thumb_height = max(2, round(category_track_height * category_view_size / len(CATEGORY_NAMES)))
+        category_thumb_travel = category_track_height - category_thumb_height
+        category_thumb_offset = round(category_thumb_travel * d.settings_category_scroll / max(1, category_max_scroll))
+        for index in range(category_track_height):
+            move(8 + index, category_scrollbar_col)
+            thumb = category_thumb_offset <= index < category_thumb_offset + category_thumb_height
+            print(f"{xlorange}{bold}┃{reset}" if thumb else f"{x8}{unbold}│{reset}", end="")
 
-    page_list = SETTINGS_PAGES
-    max_settings = [len(p) for p in page_list] # max settings per category
-    max_settings[SOUND_CATEGORY - 1] += 1  # Test audio is a button, but participates in navigation.
+        page_list = SETTINGS_PAGES
+        max_settings = [len(p) for p in page_list] # max settings per category
+        max_settings[SOUND_CATEGORY - 1] += 1  # test audio is a button, but participates in navigation.
 
     
 
-    page = page_list[d.settings_category - 1]
+        page = page_list[d.settings_category - 1]
 
-    SETTINGS_COL = 23
-    SETTINGS_ROW = 8
-    BOX_WIDTH = 100
-    BOX_HEIGHT = 3
-    SETTINGS_VIEW_SIZE = 7
-    SETTINGS_SCROLLBAR_COL = SETTINGS_COL + BOX_WIDTH + 2
-    SLIDER_DISPLAYS = (
-        "volume",
-        "animation_speed",
-        "duration",
-        "difficulty",
-        "victory_celebration",
-        "number",
-    )
-    CATEGORY_SELECTED_RGB = (186, 243, 219)
-    scroll_item_count = len(page) + (1 if d.settings_category == SOUND_CATEGORY else 0)
-    d.settings_cursor = max(1, min(d.settings_cursor, scroll_item_count))
-    max_scroll = max(0, scroll_item_count - SETTINGS_VIEW_SIZE)
-    d.settings_scroll = max(0, min(getattr(d, "settings_scroll", 0), max_scroll))
-    if d.settings_selection == "setting" and not getattr(d, "settings_manual_scroll", False):
-        cursor_index = d.settings_cursor - 1
-        if cursor_index < d.settings_scroll:
-            d.settings_scroll = cursor_index
-        elif cursor_index >= d.settings_scroll + SETTINGS_VIEW_SIZE:
-            d.settings_scroll = cursor_index - SETTINGS_VIEW_SIZE + 1
-    visible_page = page[
-        d.settings_scroll:d.settings_scroll + SETTINGS_VIEW_SIZE
-    ]
-    focused_visible = d.settings_scroll <= d.settings_cursor - 1 < d.settings_scroll + SETTINGS_VIEW_SIZE
-    test_audio_visible = (
-        d.settings_category == SOUND_CATEGORY
-        and d.settings_scroll == max_scroll
-        and len(visible_page) < SETTINGS_VIEW_SIZE
-    )
-    if d.settings_selection == "setting":
-        d.settings_last_visited = (d.settings_category, d.settings_cursor, d.settings_scroll, "setting")
-    test_audio_row = SETTINGS_ROW + len(visible_page) * BOX_HEIGHT
-    category_focused = d.settings_selection == "category"
-    visually_editing = (
-        settings_editor.active
-        and not getattr(d, "settings_slider_dragging", False)
-    )
-
-    slider_label_width = 3
-    for slider_item in page:
-        if slider_item["type"] != "slider":
-            continue
-        for index in range(slider_step_count(slider_item) + 1):
-            possible = slider_item["min"] + index * slider_item.get("step", 1)
-            if isinstance(possible, float):
-                possible = round(possible, 6)
-            slider_label_width = max(slider_label_width, len(format_setting_value(slider_item, possible)))
-
-    def draw_description_line(row, text, color=xf, strong=False):
-        text = str(text).replace("\n", " ")
-        if len(text) > 72:
-            text = text[:69].rstrip() + "..."
-        move(row, 23)
-        print(f"{reset}{color}{bold if strong else unbold}{text:<72}{reset}", end="")
-
-    def inventory_sort_order_label(value):
-        sorting = getattr(setting, "inventory_sorting", "Name")
-        if not getattr(setting, "sort_items_automatically", True):
-            return "Sorting off"
-        labels = {
-            "Level": {
-                "Ascending": "Lowest first",
-                "Descending": "Highest first",
-            },
-            "Name": {
-                "Ascending": "A to Z",
-                "Descending": "Z to A",
-            },
-            "Rarity": {
-                "Ascending": "Common first",
-                "Descending": "Divine first",
-            },
-        }
-        return labels.get(sorting, {}).get(value, str(value))
-
-    def choice_options(item):
-        options = []
-        for choice in item.get("choices", []):
-            if item["attr"] == "inventory_sort_order":
-                label = inventory_sort_order_label(choice)
-            else:
-                label = format_setting_value(item, choice)
-            options.append((choice, label))
-        return options
-
-    def choice_regions(item):
-        options = choice_options(item)
-        start = SETTINGS_COL + BOX_WIDTH - (sum(len(label) + 2 for _, label in options) + max(0, len(options) - 1))
-        regions = []
-        for choice, label in options:
-            regions.append((choice, label, start - 1, len(label)))
-            start += len(label) + 3
-        return regions
-
-    def unavailable_active(item):
-        return item["attr"] == getattr(d, "settings_unavailable_attr", None) and time.monotonic() < getattr(d, "settings_unavailable_until", 0)
-
-    def show_unavailable(item):
-        d.settings_unavailable_attr = item["attr"]
-        d.settings_unavailable_until = time.monotonic() + 0.8
-        if settings_editor.active:
-            settings_editor.commit()
-        settings_editor.clear()
-        settings_editor.message = "Coming soon!"
-        sound("error2")
-
-    def extreme_animating():
-        started = getattr(d, "settings_extreme_started", None)
-        return (
-            d.settings_category == BATTLE_CATEGORY
-            and started is not None
-            and animations_enabled()
-            and getattr(setting, "flipboard_animations", True)
-            and (time.monotonic() - started) * animation_rate() < 0.45
+        SETTINGS_COL = 23
+        SETTINGS_ROW = 8
+        BOX_WIDTH = 100
+        BOX_HEIGHT = 3
+        SETTINGS_VIEW_SIZE = 7
+        SETTINGS_SCROLLBAR_COL = SETTINGS_COL + BOX_WIDTH + 2
+        SLIDER_DISPLAYS = (
+            "volume",
+            "animation_speed",
+            "duration",
+            "difficulty",
+            "victory_celebration",
+            "number",
         )
-
-    def animated_setting_value(item, label, color, selected=False):
-        if not hasattr(d, "settings_value_texts"):
-            d.settings_value_texts = {}
-            d.settings_value_changes = {}
-        attr = item["attr"]
-        old = d.settings_value_texts.get(attr, label)
-        d.settings_value_texts[attr] = label
-        # on/off and numbers should never flipboard in settings
-        can_flip = (
-            animations_enabled()
-            and getattr(setting, "flipboard_animations", True)
-            and item["type"] != "bool"
-            and label.strip().casefold() not in {"on", "off", "off / on"}
-            and not any(char.isdigit() for char in label + old)
-        )
-        if old != label:
-            if can_flip and label != "[press a key]":
-                duration = 0.42 if item["type"] == "keybind" else 0.22
-                d.settings_value_changes[attr] = (old, label, time.monotonic(), duration)
-            else:
-                d.settings_value_changes.pop(attr, None)
-        change = d.settings_value_changes.get(attr)
-        if change is None or not can_flip:
-            d.settings_value_changes.pop(attr, None)
-            if label == "[press a key]":
-                return f"{reset}{rgb(255, 255, 255)}{label}{reset}", len(label)
-            return f"{reset}{color}{bold if selected else ''}{label}{reset}", len(label)
-        old, label, started, duration = change
-        offset = min(1, (time.monotonic() - started) * animation_rate() / duration)
-        width = max(len(old), len(label))
-        if offset >= 1:
-            d.settings_value_changes.pop(attr, None)
-            return f"{color}{bold if selected else ''}{label.rjust(width)}{reset}", width
-        if item["type"] == "keybind" and old == "[press a key]":
-            old = old.rjust(width)
-            prefix = old[:-len(label)]
-            prefix = "".join(" " if offset * 1.6 - index / max(1, len(prefix) - 1) >= 0.6 else char for index, char in enumerate(prefix))
-            background = terminal_background()
-            faded = shine(prefix, offset=offset, color=background if background is not None else (128, 128, 128), start_color=(255, 255, 255), fade_out=True)
-            ending = flipboard(label, offset=offset, color=(255, 255, 255), start_text=old[-len(label):], quick=True)
-            return reset + faded + ending, width
-        if old.endswith(" first") and label.endswith(" first"):
-            prefix = flipboard(label[:-6].rjust(width - 6), offset=offset, color=color, bold=selected, start_text=old[:-6].rjust(width - 6), quick=True)
-            return prefix + f"{color}{bold if selected else ''} first{reset}", width
-        return flipboard(label.rjust(width), offset=offset, color=color, bold=selected, start_text=old.rjust(width), quick=item.get("display") != "victory_celebration"), width
-
-    def value_animations_active():
-        return any(
-            item["attr"] in getattr(d, "settings_value_changes", {})
-            for item in visible_page
-        )
-
-    def audio_test_active():
-        return test_audio_visible and time.monotonic() < getattr(d, "settings_audio_test_until", 0)
-
-    def draw_slider_setting_value(item, raw_value, row, selected, flash=False):
-        before_dot, dot, after_dot, _ = volume_slider_parts(item, raw_value)
-        label_width = slider_label_width
-        formatted_value = format_setting_value(item, raw_value)
-        label = f"{formatted_value:>{label_width}}"
-        slider_width = slider_step_count(item) + 1 + 1 + label_width
-        move(row + 1, SETTINGS_COL + BOX_WIDTH - slider_width)
-        state_color = (
-            xlred
-            if flash or setting_is_off(item, raw_value)
-            else xa
-        )
-        if item.get("display") == "volume" and not flash:
-            # blend the volume tip from red to blue
-            minimum = item.get("min", 0)
-            span = max(1, item.get("max", 10) - minimum)
-            position = max(0.0, min(1.0, (raw_value - minimum) / span)) * 4
-            colors = ((255, 71, 76), (255, 163, 98), (255, 202, 102),
-                      (70, 198, 107), (59, 149, 219))
-            index = min(3, int(position))
-            fraction = position - index
-            state_color = rgb(*(round(a + (b - a) * fraction)
-                                for a, b in zip(colors[index], colors[index + 1])))
-        label_style = f"{state_color}{bold}" if selected else xf
-        if item.get("display") == "difficulty":
-            previous = getattr(d, "settings_difficulty_value", raw_value)
-            if raw_value != previous:
-                d.settings_extreme_started = time.monotonic() if raw_value == 3 else None
-            d.settings_difficulty_value = raw_value
-            if raw_value == 3:
-                if hasattr(d, "settings_value_texts"):
-                    d.settings_value_texts[item["attr"]] = label
-                    d.settings_value_changes.pop(item["attr"], None)
-                started = getattr(d, "settings_extreme_started", None)
-                offset = 1 if started is None else min(1, (time.monotonic() - started) * animation_rate() / 0.45)
-                label_style = ""
-                label = unbold + flipboard(label, offset=offset, color=xlred, bold=False, start_text="Hard".rjust(label_width))
-                if offset >= 1:
-                    d.settings_extreme_started = None
-            else:
-                label, _ = animated_setting_value(item, label, state_color if selected else xf, selected)
-        else:
-            label, _ = animated_setting_value(item, label, state_color if selected else xf, selected)
-        print(
-            f"{x8}{before_dot}{state_color}{dot}{x8}{after_dot} "
-            f"{label_style}{label}{reset}",
-            end="",
-            flush=True,
-        )
-
-    preview_attrs = {"text_shine", "rainbow_text", "flipboard_animations", "animation_speed"}
-
-    def name_preview_active(item):
-        selected = d.settings_selection == "setting" and d.settings_cursor - 1 == page.index(item)
-        return item["attr"] in preview_attrs and (selected or item["attr"] == getattr(d, "settings_hover_attr", None))
-
-    def draw_setting_name(item, row, selected=False, editing=False, flash=False, locked=False):
-        move(row + 1, SETTINGS_COL + 2)
-        prefix = "✎ " if editing else "→ " if selected else ""
-        color = xlred if flash else x7 if locked else xlyellow if editing else xa if selected else xf
-        name = f"{color}{bold if selected or editing else unbold}{item['name']}{reset}"
-        if not flash and not locked and name_preview_active(item):
-            # preview the effect on its name, leave on/off and numbers alone
-            offset = time.monotonic()
-            if item["attr"] == "rainbow_text":
-                name = rainbow(item["name"], offset=offset * 0.3, bold=True, preview=True)
-            elif item["attr"] == "flipboard_animations":
-                offset = (offset * animation_rate()) % 2
-                name = flipboard(item["name"], offset=min(1, offset), color=(186, 243, 219), bold=True, preview=True)
-            else:
-                rate = animation_rate()
-                if item["attr"] == "animation_speed" and settings_editor.active and settings_editor.item is item:
-                    rate = settings_editor.value
-                name = shine(item["name"], offset=offset * 0.65, color=(186, 243, 219), bold=True, preview=True, speed=rate)
-        elif editing and not flash:
-            name = shine(item["name"], offset=(time.monotonic() * 0.65) % 1, color=(255, 202, 102), bold=True)
-        lock_icon = "🔒 " if locked and selected else ""
-        print(f"{color}{prefix}{lock_icon}{name}{reset}" + "  ", end="", flush=True)
-
-
-    def play_boolean_toggle_sound(value):
-        sound("map_switch2" if value else "map_switch3")
-
-    def setting_value_contains(x, item, value):
-        if item.get("display") in SLIDER_DISPLAYS:
-            label_width = slider_label_width
-            width = slider_step_count(item) + 2 + label_width
-        elif item["type"] == "bool":
-            return boolean_control_contains(x, SETTINGS_COL, BOX_WIDTH, slider_label_width)
-        elif item["type"] == "choice":
-            return any(left <= x < left + width + 2 for _, _, left, width in choice_regions(item))
-        else:
-            display_value = format_setting_value(item, value)
-            if item["attr"] == "inventory_sort_order":
-                display_value = inventory_sort_order_label(value)
-            width = max(3, len(str(display_value)))
-        return x >= SETTINGS_COL + BOX_WIDTH - width - 1
-
-    def draw_setting_value(item, raw_value, value, row, is_selected, is_editing, is_edit_flash, is_locked):
-        if is_locked or item.get("disabled"):
-            getattr(d, "settings_value_changes", {}).pop(item["attr"], None)
-        if is_locked:
-            value = f"🔒 {value}"
-            move(row + 1, SETTINGS_COL + BOX_WIDTH - len(value) - 1)
-            print(f"{x7}{bold if is_selected else ''}{value}{reset}", end="")
-        elif item.get("disabled"):
-            active = unavailable_active(item)
-            value = "Coming soon!" if active else "Coming soon"
-            move(row + 1, SETTINGS_COL + BOX_WIDTH - 12)
-            print(f"{xlyellow if active else x7}{bold if active else ''}{value:>12}{reset}", end="", flush=True)
-        elif item.get("display") in SLIDER_DISPLAYS:
-            draw_slider_setting_value(
-                item,
-                raw_value,
-                row,
-                selected=is_selected,
-                flash=is_edit_flash,
-            )
-        elif item["type"] == "bool":
-            before_dot, dot, after_dot, label = ("──", "●", "", "On") if raw_value else ("", "●", "──", "Off")
-            label = f"{label:>{slider_label_width}}"
-            slider_width = 3 + 1 + slider_label_width
-            move(row + 1, SETTINGS_COL + BOX_WIDTH - slider_width)
-            state_color = (
-                xlred
-                if is_edit_flash or setting_is_off(item, raw_value)
-                else xa
-            )
-            label_style = f"{state_color}{bold}" if is_selected else xf
-            label, _ = animated_setting_value(item, label, state_color if is_selected else xf, is_selected)
-            print(
-                f"{x8}{before_dot}{state_color}{dot}{x8}{after_dot} "
-                f"{label_style}{label}{reset}",
-                end="",
-                flush=True,
-            )
-        elif item["type"] == "choice":
-            getattr(d, "settings_value_changes", {}).pop(item["attr"], None)
-            for choice, label, left, width in choice_regions(item):
-                move(row + 1, left + 1)
-                color = xa if choice == raw_value else x7
-                print(f"{reset}{color}{bold if choice == raw_value and is_selected else ''}[{label}]{reset}", end="", flush=True)
-        else:
-            value_color = xlred if is_edit_flash else xa if is_selected else xf
-            rendered, width = animated_setting_value(item, value, value_color, is_selected and not is_editing)
-            move(row + 1, SETTINGS_COL + BOX_WIDTH - width)
-            print(rendered, end="", flush=True)
-
-
-    # blanks from top left to bottom right (row, col style)
-    blank(SETTINGS_ROW, SETTINGS_COL,  30, SETTINGS_COL + BOX_WIDTH + 2)
-    
-    for visible_index, item in enumerate(visible_page):
-        item_index = d.settings_scroll + visible_index
-
-        try:
-            obj = setting
-
-            value = getattr(obj, item["attr"], item.get("default"))
-        except Exception as e:
-            move(10, 40)
-            print(f"ERROR: {e}", end="")
-            return
-
-        if (
-            settings_editor.active
-            and item_index == d.settings_cursor - 1
-            and settings_editor.item is item
-        ):
-            value = settings_editor.value
-        is_locked = setting.setting_is_locked(item["attr"])
-        if is_locked:
-            value = setting.effective_setting(item["attr"])
-        raw_value = value
-        value = format_setting_value(item, value)
-        if (
-            is_locked
-            and item["attr"] in {"inventory_sorting", "inventory_sort_order"}
-        ):
-            value = "Sorting off"
-        if item["attr"] == "inventory_sort_order":
-            value = inventory_sort_order_label(raw_value)
-
-        row = SETTINGS_ROW + visible_index * BOX_HEIGHT
-        is_selected = (
-            item_index == d.settings_cursor - 1
-            and d.settings_selection == "setting"
-        )
-        is_editing = is_selected and (visually_editing or unavailable_active(item))
-        is_edit_flash = is_editing and getattr(d, "settings_edit_flash", False)
-        edit_border_color = xc if is_edit_flash else xlyellow
-
-        # Top
-        print(reset, end="")
-        move(row, SETTINGS_COL)
-        if is_editing:
-            print(f"{edit_border_color}{bold}╔" + "═" * BOX_WIDTH + f"╗{reset}", end="")
-        elif is_selected:
-            print(f"{RGB}186;243;219m╭" + "─" * BOX_WIDTH + "╮", end="")
-        else:
-            print("╭" + "─" * BOX_WIDTH + "╮", end="")
-
-        # Middle
-        move(row + 1, SETTINGS_COL)
-        if is_editing:
-            print(f"{edit_border_color}{bold}║{reset}", end="")
-        elif is_selected:
-            print(f"{RGB}186;243;219m│", end="")
-        else:
-            print("│", end="")
-
-        move(row + 1, SETTINGS_COL + 2)
-
-        draw_setting_name(item, row, selected=is_selected, editing=is_editing, flash=is_edit_flash, locked=is_locked)
-
-        if is_editing and item["type"] == "keybind":
-            value = "[press a key]"
-        value = str(value)
-        draw_setting_value(item, raw_value, value, row, is_selected, is_editing, is_edit_flash, is_locked)
-
-        move(row + 1, SETTINGS_COL + BOX_WIDTH + 1)
-        if is_editing:
-            print(f"{edit_border_color}{bold}║{reset}", end="")
-        elif is_selected:
-            print(f"{RGB}186;243;219m│", end="")
-        else:
-            print("│", end="")
-
-        # Bottom
-        if visible_index != 7:
-            move(row + 2, SETTINGS_COL)
-            if is_editing:
-                print(f"{edit_border_color}{bold}╚" + "═" * BOX_WIDTH + f"╝{reset}", end="")
-            elif is_selected:
-                print(f"{RGB}186;243;219m╰" + "─" * BOX_WIDTH + "╯", end="")
-            else:
-                print("╰" + "─" * BOX_WIDTH + "╯", end="")
-        if visible_index != len(visible_page) - 1:
-            continue
-
-        current_is_test_audio = (
+        CATEGORY_SELECTED_RGB = (186, 243, 219)
+        scroll_item_count = len(page) + (1 if d.settings_category == SOUND_CATEGORY else 0)
+        d.settings_cursor = max(1, min(d.settings_cursor, scroll_item_count))
+        max_scroll = max(0, scroll_item_count - SETTINGS_VIEW_SIZE)
+        d.settings_scroll = max(0, min(getattr(d, "settings_scroll", 0), max_scroll))
+        if d.settings_selection == "setting" and not getattr(d, "settings_manual_scroll", False):
+            cursor_index = d.settings_cursor - 1
+            if cursor_index < d.settings_scroll:
+                d.settings_scroll = cursor_index
+            elif cursor_index >= d.settings_scroll + SETTINGS_VIEW_SIZE:
+                d.settings_scroll = cursor_index - SETTINGS_VIEW_SIZE + 1
+        visible_page = page[
+            d.settings_scroll:d.settings_scroll + SETTINGS_VIEW_SIZE
+        ]
+        focused_visible = d.settings_scroll <= d.settings_cursor - 1 < d.settings_scroll + SETTINGS_VIEW_SIZE
+        test_audio_visible = (
             d.settings_category == SOUND_CATEGORY
-            and d.settings_cursor == len(page) + 1
+            and d.settings_scroll == max_scroll
+            and len(visible_page) < SETTINGS_VIEW_SIZE
         )
-        if current_is_test_audio:
-            current = {
-                "name": "Test audio",
-                "attr": "test_audio",
-                "description": "Play the configured audio test sound.",
-                "accepted": ["Enter", "Click"],
-            }
-            current_is_locked = False
-        else:
-            current = page[d.settings_cursor - 1]
-            current_is_locked = setting.setting_is_locked(current["attr"])
-        # Description
-        blank(32,22, 35,95)
         if d.settings_selection == "setting":
-            title = "Editing" if visually_editing else "Currently selected"
-            draw_description_line(32, f"{title}: {current['name']}", xlyellow if visually_editing else xlorange, True)
-            description = setting_description(current)
-            if current_is_locked:
-                description = setting.setting_lock_message(current["attr"]) + " " + description
-            elif settings_editor.message and not settings_editor.message.startswith("Press a key."):
-                message = settings_editor.message
-                if d.settings_category == CONTROLS_CATEGORY:
-                    for key_item in page:
-                        message = message.replace(f"assigned to {key_item['attr']}.", f"assigned to {key_item['name']}.")
-                description = message + " " + description
-            draw_box_text(f"{reset}{unbold}{xf}{description}{reset}", 33, 23, 34, 94)
-            accepted = current["accepted"]
-            if current.get("disabled"):
-                accepted = "Coming soon"
-            elif current_is_locked:
-                accepted = "Locked — " + setting.setting_lock_reason(current["attr"])
-            elif current.get("type") == "choice":
-                accepted = [label for _, label in choice_options(current)]
-            if isinstance(accepted, list):
-                accepted = " / ".join(accepted)
-            accepted = str(accepted).replace("Enter", "⏎")
-            draw_box_text(f"{reset}{xa}✓ {bold}Accepted values{unbold}{xa}: {xf}{accepted}{reset}", 35, 23, 35, 94)
-        else:
-            settings_category = CATEGORY_NAMES
-            settings_category_descriptions = CATEGORY_DESCRIPTIONS
-            draw_description_line(32, f"Currently selected: {settings_category[d.settings_category - 1]}", xlorange, True)
-            draw_box_text(f"{reset}{unbold}{xf}{settings_category_descriptions[d.settings_category - 1]}{reset}", 33, 23, 34, 94)
-
-    def draw_test_audio():
-        selected = d.settings_selection == "setting" and d.settings_cursor == len(page) + 1
-        active = audio_test_active()
-        color = (xlred if setting.disable_audio_completely else xlyellow) if active else RGB + "186;243;219m" if selected else xf
-        move(test_audio_row, SETTINGS_COL)
-        print(f"{color}{bold if active else ''}╭" + "─" * BOX_WIDTH + f"╮{reset}", end="")
-        move(test_audio_row + 1, SETTINGS_COL)
-        print(f"{color}│{reset}", end="")
-        move(test_audio_row + 1, SETTINGS_COL + 2)
-        name = "✓ Test audio" if active else "→ Test audio" if selected else "Test audio"
-        print(f"{color}{bold if active or selected else ''}{name.ljust(13)}{reset}", end="")
-        status = 'Muted' if active and setting.disable_audio_completely else 'Sound played!' if active else 'Click'
-        move(test_audio_row + 1, SETTINGS_COL + BOX_WIDTH - 13)
-        print(f"{color}{status:>13}{reset}", end="")
-        move(test_audio_row + 1, SETTINGS_COL + BOX_WIDTH + 1)
-        print(f"{color}│{reset}", end="")
-        move(test_audio_row + 2, SETTINGS_COL)
-        print(f"{color}╰" + "─" * BOX_WIDTH + f"╯{reset}", end="", flush=True)
-
-    if test_audio_visible:
-        draw_test_audio()
-
-    if scroll_item_count > SETTINGS_VIEW_SIZE:
-        track_height = SETTINGS_VIEW_SIZE * BOX_HEIGHT
-        thumb_height = max(
-            2,
-            round(track_height * SETTINGS_VIEW_SIZE / scroll_item_count),
+            d.settings_last_visited = (d.settings_category, d.settings_cursor, d.settings_scroll, "setting")
+        test_audio_row = SETTINGS_ROW + len(visible_page) * BOX_HEIGHT
+        category_focused = d.settings_selection == "category"
+        visually_editing = (
+            settings_editor.active
+            and not getattr(d, "settings_slider_dragging", False)
         )
-        thumb_offset = round(
-            (track_height - thumb_height)
-            * d.settings_scroll
-            / max(1, max_scroll)
-        )
-        scrollbar_col = SETTINGS_SCROLLBAR_COL
-        for track_index in range(track_height):
-            move(SETTINGS_ROW + track_index, scrollbar_col)
-            if thumb_offset <= track_index < thumb_offset + thumb_height:
-                print(f"{xlorange}{bold}┃{reset}", end="")
+
+        slider_label_width = 3
+        for slider_item in page:
+            if slider_item["type"] != "slider":
+                continue
+            for index in range(slider_step_count(slider_item) + 1):
+                possible = slider_item["min"] + index * slider_item.get("step", 1)
+                if isinstance(possible, float):
+                    possible = round(possible, 6)
+                slider_label_width = max(slider_label_width, len(format_setting_value(slider_item, possible)))
+
+        def draw_description_line(row, text, color=xf, strong=False):
+            text = str(text).replace("\n", " ")
+            if len(text) > 72:
+                text = text[:69].rstrip() + "..."
+            move(row, 23)
+            print(f"{reset}{color}{bold if strong else unbold}{text:<72}{reset}", end="")
+
+        def inventory_sort_order_label(value):
+            sorting = getattr(setting, "inventory_sorting", "Name")
+            if not getattr(setting, "sort_items_automatically", True):
+                return "Sorting off"
+            labels = {
+                "Level": {
+                    "Ascending": "1 → 100",
+                    "Descending": "100 → 1",
+                },
+                "Name": {
+                    "Ascending": "A → Z",
+                    "Descending": "Z → A",
+                },
+                "Rarity": {
+                    "Ascending": "Common first",
+                    "Descending": "Divine first",
+                },
+            }
+            return labels.get(sorting, {}).get(value, str(value))
+
+        def choice_options(item):
+            options = []
+            for choice in item.get("choices", []):
+                if item["attr"] == "inventory_sort_order":
+                    label = inventory_sort_order_label(choice)
+                else:
+                    label = format_setting_value(item, choice)
+                options.append((choice, label))
+            return options
+
+        def choice_regions(item):
+            options = choice_options(item)
+            start = SETTINGS_COL + BOX_WIDTH - (sum(len(label) + 2 for _, label in options) + max(0, len(options) - 1))
+            regions = []
+            for choice, label in options:
+                regions.append((choice, label, start - 1, len(label)))
+                start += len(label) + 3
+            return regions
+
+        def unavailable_active(item):
+            return item["attr"] == getattr(d, "settings_unavailable_attr", None) and time.monotonic() < getattr(d, "settings_unavailable_until", 0)
+
+        def show_unavailable(item):
+            d.settings_unavailable_attr = item["attr"]
+            d.settings_unavailable_until = time.monotonic() + 0.8
+            if settings_editor.active:
+                settings_editor.commit()
+            settings_editor.clear()
+            settings_editor.message = "Coming soon!"
+            sound("map_locked")
+
+        def setting_value_text(item, label, color, selected=False):
+            # values update immediately, even while dragging or scrolling a slider.
+            if label == "[press a key]":
+                color = rgb(255, 255, 255)
+            return f"{reset}{color}{bold if selected else ''}{label}{reset}", len(label)
+
+        def audio_test_active():
+            return test_audio_visible and time.monotonic() < getattr(d, "settings_audio_test_until", 0)
+
+        def draw_slider_setting_value(item, raw_value, row, selected, flash=False):
+            with terminal_frame((row + 1, SETTINGS_COL + 2, row + 1, SETTINGS_COL + BOX_WIDTH - 1), synchronized=False):
+                before_dot, dot, after_dot, _ = volume_slider_parts(item, raw_value)
+                label_width = slider_label_width
+                formatted_value = format_setting_value(item, raw_value)
+                label = f"{formatted_value:>{label_width}}"
+                slider_width = slider_step_count(item) + 1 + 1 + label_width
+                move(row + 1, SETTINGS_COL + BOX_WIDTH - slider_width)
+                state_color = (
+                    xlred
+                    if flash or setting_is_off(item, raw_value)
+                    else xa
+                )
+                if item.get("display") == "volume" and not flash:
+                    # blend the volume tip from red to blue
+                    minimum = item.get("min", 0)
+                    span = max(1, item.get("max", 10) - minimum)
+                    position = max(0.0, min(1.0, (raw_value - minimum) / span)) * 4
+                    colors = ((255, 71, 76), (255, 163, 98), (255, 202, 102),
+                              (70, 198, 107), (59, 149, 219))
+                    index = min(3, int(position))
+                    fraction = position - index
+                    state_color = rgb(*(round(a + (b - a) * fraction)
+                                        for a, b in zip(colors[index], colors[index + 1])))
+                label_style = f"{state_color}{bold}" if selected else xf
+                if item.get("display") == "difficulty" and raw_value == 3:
+                    label_style = ""
+                    label = f"{unbold}{xlred}{label}{reset}"
+                else:
+                    label, _ = setting_value_text(item, label, state_color if selected else xf, selected)
+                print(
+                    f"{x8}{before_dot}{state_color}{dot}{x8}{after_dot} "
+                    f"{label_style}{label}{reset}",
+                    end="",
+                    flush=True,
+                )
+
+        preview_attrs = {"text_shine", "rainbow_text", "flipboard_animations", "animation_speed"}
+
+        def name_preview_active(item):
+            selected = d.settings_selection == "setting" and d.settings_cursor - 1 == page.index(item)
+            return item["attr"] in preview_attrs and (selected or item["attr"] == getattr(d, "settings_hover_attr", None))
+
+        def draw_setting_name(item, row, selected=False, editing=False, flash=False, locked=False):
+            with terminal_frame((row + 1, SETTINGS_COL + 2, row + 1, SETTINGS_COL + BOX_WIDTH - 1), synchronized=False):
+                move(row + 1, SETTINGS_COL + 2)
+                prefix = "✎ " if editing else "→ " if selected else ""
+                color = xlred if flash else x7 if locked else xlyellow if editing else xa if selected else xf
+                name = f"{color}{bold if selected or editing else unbold}{item['name']}{reset}"
+                if not flash and not locked and name_preview_active(item):
+                    # preview the effect on its name, leave on/off and numbers alone
+                    offset = time.monotonic()
+                    if item["attr"] == "rainbow_text":
+                        name = rainbow(item["name"], offset=offset * 0.3, bold=True, preview=True)
+                    elif item["attr"] == "flipboard_animations":
+                        offset = (offset * animation_rate()) % 2
+                        name = flipboard(item["name"], offset=min(1, offset), color=(186, 243, 219), bold=True, preview=True)
+                    else:
+                        rate = animation_rate()
+                        if item["attr"] == "animation_speed" and settings_editor.active and settings_editor.item is item:
+                            rate = settings_editor.value
+                        name = shine(item["name"], offset=offset * 0.65, color=(186, 243, 219), bold=True, preview=True, speed=rate)
+                elif editing and not flash:
+                    name = shine(item["name"], offset=(time.monotonic() * 0.65) % 1, color=(255, 202, 102), bold=True)
+                lock_icon = "🔒 " if locked and selected else ""
+                print(f"{color}{prefix}{lock_icon}{name}{reset}" + "  ", end="", flush=True)
+
+
+        def play_boolean_toggle_sound(value):
+            sound("map_switch2" if value else "map_switch3")
+
+        def setting_value_contains(x, item, value):
+            if item.get("display") in SLIDER_DISPLAYS:
+                label_width = slider_label_width
+                width = slider_step_count(item) + 2 + label_width
+                return x >= SETTINGS_COL + BOX_WIDTH - width - 1
+            elif item["type"] == "bool":
+                return boolean_control_contains(x, SETTINGS_COL, BOX_WIDTH, slider_label_width)
+            elif item["type"] == "choice":
+                return any(left <= x < left + width + 2 for _, _, left, width in choice_regions(item))
             else:
-                print(f"{x8}│{reset}", end="")
-    else:
-        track_height = SETTINGS_VIEW_SIZE * BOX_HEIGHT
-        for track_index in range(track_height):
-            move(SETTINGS_ROW + track_index, SETTINGS_SCROLLBAR_COL)
-            print(" ", end="")
+                display_value = format_setting_value(item, value)
+                if item["attr"] == "inventory_sort_order":
+                    display_value = inventory_sort_order_label(value)
+                width = max(3, len(str(display_value)))
+            return x >= SETTINGS_COL + BOX_WIDTH - width - 1
 
-    if visually_editing:
-        if settings_editor.item["type"] == "keybind":
-            help_lines = [("Key", "use this key"), ("Esc", "cancel"), ("↑/↓", "keep & move"), ("Ctrl/Cmd+F", "search")]
+        def draw_setting_value(item, raw_value, value, row, is_selected, is_editing, is_edit_flash, is_locked):
+            with terminal_frame((row + 1, SETTINGS_COL + 2, row + 1, SETTINGS_COL + BOX_WIDTH - 1), synchronized=False):
+                if is_locked:
+                    value = f"🔒 {value}"
+                    move(row + 1, SETTINGS_COL + BOX_WIDTH - len(value) - 1)
+                    print(f"{x7}{bold if is_selected else ''}{value}{reset}", end="")
+                elif item.get("disabled"):
+                    active = unavailable_active(item)
+                    value = "Coming soon!" if active else "Coming soon"
+                    move(row + 1, SETTINGS_COL + BOX_WIDTH - 12)
+                    print(f"{xlyellow if active else x7}{bold if active else ''}{value:>12}{reset}", end="", flush=True)
+                elif item.get("display") in SLIDER_DISPLAYS:
+                    draw_slider_setting_value(
+                        item,
+                        raw_value,
+                        row,
+                        selected=is_selected,
+                        flash=is_edit_flash,
+                    )
+                elif item["type"] == "bool":
+                    before_dot, dot, after_dot, label = ("──", "●", "", "On") if raw_value else ("", "●", "──", "Off")
+                    label = f"{label:>{slider_label_width}}"
+                    slider_width = 3 + 1 + slider_label_width
+                    move(row + 1, SETTINGS_COL + BOX_WIDTH - slider_width)
+                    state_color = (
+                        xlred
+                        if is_edit_flash or setting_is_off(item, raw_value)
+                        else xa
+                    )
+                    label_style = f"{state_color}{bold}" if is_selected else xf
+                    label, _ = setting_value_text(item, label, state_color if is_selected else xf, is_selected)
+                    print(
+                        f"{x8}{before_dot}{state_color}{dot}{x8}{after_dot} "
+                        f"{label_style}{label}{reset}",
+                        end="",
+                        flush=True,
+                    )
+                elif item["type"] == "choice":
+                    for choice, label, left, width in choice_regions(item):
+                        move(row + 1, left + 1)
+                        color = xa if choice == raw_value else x7
+                        print(f"{reset}{color}{bold if choice == raw_value and is_selected else ''}[{label}]{reset}", end="", flush=True)
+                else:
+                    value_color = xlred if is_edit_flash else xa if is_selected else xf
+                    rendered, width = setting_value_text(item, value, value_color, is_selected and not is_editing)
+                    move(row + 1, SETTINGS_COL + BOX_WIDTH - width)
+                    print(rendered, end="", flush=True)
+
+
+        # blanks from top left to bottom right (row, col style)
+        blank(SETTINGS_ROW, SETTINGS_COL,  30, SETTINGS_COL + BOX_WIDTH + 2)
+    
+        for visible_index, item in enumerate(visible_page):
+            item_index = d.settings_scroll + visible_index
+
+            try:
+                obj = setting
+
+                value = getattr(obj, item["attr"], item.get("default"))
+            except Exception as e:
+                move(10, 40)
+                print(f"ERROR: {e}", end="")
+                return
+
+            if (
+                settings_editor.active
+                and item_index == d.settings_cursor - 1
+                and settings_editor.item is item
+            ):
+                value = settings_editor.value
+            is_locked = setting.setting_is_locked(item["attr"])
+            if is_locked:
+                value = setting.effective_setting(item["attr"])
+            raw_value = value
+            value = format_setting_value(item, value)
+            if (
+                is_locked
+                and item["attr"] in {"inventory_sorting", "inventory_sort_order"}
+            ):
+                value = "Sorting off"
+            if item["attr"] == "inventory_sort_order":
+                value = inventory_sort_order_label(raw_value)
+
+            row = SETTINGS_ROW + visible_index * BOX_HEIGHT
+            is_selected = (
+                item_index == d.settings_cursor - 1
+                and d.settings_selection == "setting"
+            )
+            is_editing = is_selected and (visually_editing or unavailable_active(item))
+            is_edit_flash = is_editing and getattr(d, "settings_edit_flash", False)
+            edit_border_color = xc if is_edit_flash else xlyellow
+
+            # top
+            print(reset, end="")
+            move(row, SETTINGS_COL)
+            if is_editing:
+                print(f"{edit_border_color}{bold}╔" + "═" * BOX_WIDTH + f"╗{reset}", end="")
+            elif is_selected:
+                print(f"{RGB}186;243;219m╭" + "─" * BOX_WIDTH + "╮", end="")
+            else:
+                print("╭" + "─" * BOX_WIDTH + "╮", end="")
+
+            # middle
+            move(row + 1, SETTINGS_COL)
+            if is_editing:
+                print(f"{edit_border_color}{bold}║{reset}", end="")
+            elif is_selected:
+                print(f"{RGB}186;243;219m│", end="")
+            else:
+                print("│", end="")
+
+            move(row + 1, SETTINGS_COL + 2)
+
+            draw_setting_name(item, row, selected=is_selected, editing=is_editing, flash=is_edit_flash, locked=is_locked)
+
+            if is_editing and item["type"] == "keybind":
+                value = "[press a key]"
+            value = str(value)
+            move(row + 1, SETTINGS_COL + BOX_WIDTH + 1)
+            if is_editing:
+                print(f"{edit_border_color}{bold}║{reset}", end="")
+            elif is_selected:
+                print(f"{RGB}186;243;219m│", end="")
+            else:
+                print("│", end="")
+            draw_setting_value(item, raw_value, value, row, is_selected, is_editing, is_edit_flash, is_locked)
+
+            # bottom
+            if visible_index != 7:
+                move(row + 2, SETTINGS_COL)
+                if is_editing:
+                    print(f"{edit_border_color}{bold}╚" + "═" * BOX_WIDTH + f"╝{reset}", end="")
+                elif is_selected:
+                    print(f"{RGB}186;243;219m╰" + "─" * BOX_WIDTH + "╯", end="")
+                else:
+                    print("╰" + "─" * BOX_WIDTH + "╯", end="")
+            if visible_index != len(visible_page) - 1:
+                continue
+
+            current_is_test_audio = (
+                d.settings_category == SOUND_CATEGORY
+                and d.settings_cursor == len(page) + 1
+            )
+            if current_is_test_audio:
+                current = {
+                    "name": "Test audio",
+                    "attr": "test_audio",
+                    "description": "Play the configured audio test sound.",
+                    "accepted": ["Enter", "Click"],
+                }
+                current_is_locked = False
+            else:
+                current = page[d.settings_cursor - 1]
+                current_is_locked = setting.setting_is_locked(current["attr"])
+            # description
+            blank(32,22, 35,95)
+            if d.settings_selection == "setting":
+                title = "Editing" if visually_editing else "Currently selected"
+                draw_description_line(32, f"{title}: {current['name']}", xlyellow if visually_editing else xlorange, True)
+                description = setting_description(current)
+                if current_is_locked:
+                    description = setting.setting_lock_message(current["attr"]) + " " + description
+                elif settings_editor.message and not settings_editor.message.startswith("Press a key."):
+                    message = settings_editor.message
+                    if d.settings_category == CONTROLS_CATEGORY:
+                        for key_item in page:
+                            message = message.replace(f"assigned to {key_item['attr']}.", f"assigned to {key_item['name']}.")
+                    description = message + " " + description
+                draw_box_text(f"{reset}{unbold}{xf}{description}{reset}", 33, 23, 34, 94)
+                accepted = current["accepted"]
+                if current.get("disabled"):
+                    accepted = "Coming soon"
+                elif current_is_locked:
+                    accepted = "Locked — " + setting.setting_lock_reason(current["attr"])
+                elif current.get("type") == "choice":
+                    accepted = [label for _, label in choice_options(current)]
+                if isinstance(accepted, list):
+                    accepted = " / ".join(accepted)
+                accepted = str(accepted).replace("Enter", "⏎")
+                draw_box_text(f"{reset}{xa}✓ {bold}Accepted values{unbold}{xa}: {xf}{accepted}{reset}", 35, 23, 35, 94)
+            else:
+                settings_category = CATEGORY_NAMES
+                settings_category_descriptions = CATEGORY_DESCRIPTIONS
+                draw_description_line(32, f"Currently selected: {settings_category[d.settings_category - 1]}", xlorange, True)
+                draw_box_text(f"{reset}{unbold}{xf}{settings_category_descriptions[d.settings_category - 1]}{reset}", 33, 23, 34, 94)
+
+        def draw_test_audio():
+            selected = d.settings_selection == "setting" and d.settings_cursor == len(page) + 1
+            active = audio_test_active()
+            color = (xlred if setting.disable_audio_completely else xlyellow) if active else RGB + "186;243;219m" if selected else xf
+            move(test_audio_row, SETTINGS_COL)
+            print(f"{color}{bold if active else ''}╭" + "─" * BOX_WIDTH + f"╮{reset}", end="")
+            move(test_audio_row + 1, SETTINGS_COL)
+            print(f"{color}│{reset}", end="")
+            move(test_audio_row + 1, SETTINGS_COL + 2)
+            name = "✓ Test audio" if active else "→ Test audio" if selected else "Test audio"
+            print(f"{color}{bold if active or selected else ''}{name.ljust(13)}{reset}", end="")
+            status = 'Muted' if active and setting.disable_audio_completely else 'Sound played!' if active else 'Click'
+            move(test_audio_row + 1, SETTINGS_COL + BOX_WIDTH - 13)
+            print(f"{color}{status:>13}{reset}", end="")
+            move(test_audio_row + 1, SETTINGS_COL + BOX_WIDTH + 1)
+            print(f"{color}│{reset}", end="")
+            move(test_audio_row + 2, SETTINGS_COL)
+            print(f"{color}╰" + "─" * BOX_WIDTH + f"╯{reset}", end="", flush=True)
+
+        if test_audio_visible:
+            draw_test_audio()
+
+        if scroll_item_count > SETTINGS_VIEW_SIZE:
+            track_height = SETTINGS_VIEW_SIZE * BOX_HEIGHT
+            thumb_height = max(
+                2,
+                round(track_height * SETTINGS_VIEW_SIZE / scroll_item_count),
+            )
+            thumb_offset = round(
+                (track_height - thumb_height)
+                * d.settings_scroll
+                / max(1, max_scroll)
+            )
+            scrollbar_col = SETTINGS_SCROLLBAR_COL
+            for track_index in range(track_height):
+                move(SETTINGS_ROW + track_index, scrollbar_col)
+                if thumb_offset <= track_index < thumb_offset + thumb_height:
+                    print(f"{xlorange}{bold}┃{reset}", end="")
+                else:
+                    print(f"{x8}│{reset}", end="")
         else:
-            help_lines = [("↑/↓", "keep & move"), ("←/→", "change value"), (f"⏎/{bind.back.upper()}", "keep change"), ("Esc", "cancel")]
-    elif d.settings_selection == "setting":
-        help_lines = [("↑/↓", "switch setting"), ("←/Esc", "categories")]
-        action = "see help on left" if current_is_locked else "test audio" if current_is_test_audio else "coming soon" if current.get("disabled") else "run action" if current["type"] == "action" else "toggle switch" if current["type"] == "bool" else "edit setting"
-        help_lines.append(("Locked" if current_is_locked else "⏎", action))
-        help_lines.append(("Ctrl/Cmd+F", "search"))
-    else:
-        help_lines = [("↑/↓", "switch category"), ("→", "enter category"), ("⏎", "enter category"), ("Esc", "exit settings")]
-    for index, (control, action) in enumerate(help_lines):
-        gap = 24 - visible_len(control) - len(action)
-        text = f"{xlyellow}{bold}{control}{unbold}{x7} - {xf}{unbold}{action}{" "*gap if gap > 0 else ""}{reset}"
-        # keep long controls inside the box, never wrap into the bottom border
-        move(32 + index, 96)
-        print(f"{reset}{x7}│ {reset}", end="")
-        draw_box_text(text, 32 + index, 98, 32 + index, 124)
-        move(32 + index, 125)
-        print(f"{reset}{x7} │{reset}", end="")
-    move(36, 1)
-    print(f"{xlred}╰{'─' * 19}{x7}┴{reset}", end="")
+            track_height = SETTINGS_VIEW_SIZE * BOX_HEIGHT
+            for track_index in range(track_height):
+                move(SETTINGS_ROW + track_index, SETTINGS_SCROLLBAR_COL)
+                print(" ", end="")
 
-    move(33, 2)
-    print(f"{reset}{xc}{bold}{'Back to house':^19}{reset}", end="")
-    move(34, 2)
-    if not setting.mouse_controls:
-        back_hint = "[ESC - cancel edit]" if visually_editing else "[ESC twice]" if d.settings_selection == "setting" else f"[{bind.back.upper()} | ESC]"
-    else:
-        back_hint = "[click to go back]" if visually_editing else "[click | ESC twice]" if d.settings_selection == "setting" else f"[{bind.back.upper()} | ESC]"
-    print(f"{reset}{xc}{back_hint:^19}{reset}", end="")
+        if visually_editing:
+            if settings_editor.item["type"] == "keybind":
+                help_lines = [("Key", "use this key"), ("Esc", "cancel"), ("↑/↓", "keep & move"), ("Ctrl/Cmd+F", "search")]
+            else:
+                help_lines = [("↑/↓", "keep & move"), ("←/→", "change value"), (f"⏎/{bind.back.upper()}", "keep change"), ("Esc", "cancel")]
+        elif d.settings_selection == "setting":
+            help_lines = [("↑/↓", "switch setting"), ("←/Esc", "categories")]
+            action = "see help on left" if current_is_locked else "test audio" if current_is_test_audio else "coming soon" if current.get("disabled") else "run action" if current["type"] == "action" else "toggle switch" if current["type"] == "bool" else "edit setting"
+            help_lines.append(("Locked" if current_is_locked else "⏎", action))
+            help_lines.append(("Ctrl/Cmd+F", "search"))
+        else:
+            help_lines = [("↑/↓", "switch category"), ("→", "enter category"), ("⏎", "enter category"), ("Esc", "exit settings")]
+        for index, (control, action) in enumerate(help_lines):
+            gap = 24 - visible_len(control) - len(action)
+            text = f"{xlyellow}{bold}{control}{unbold}{x7} - {xf}{unbold}{action}{" "*gap if gap > 0 else ""}{reset}"
+            # keep long controls inside the box, never wrap into the bottom border
+            move(32 + index, 96)
+            print(f"{reset}{x7}│ {reset}", end="")
+            draw_box_text(text, 32 + index, 98, 32 + index, 124)
+            move(32 + index, 125)
+            print(f"{reset}{x7} │{reset}", end="")
+        move(36, 1)
+        print(f"{xlred}╰{'─' * 19}{x7}┴{reset}", end="")
 
-    print("", end="", flush=True)
+        move(33, 2)
+        print(f"{reset}{xc}{bold}{'Back to house':^19}{reset}", end="")
+        move(34, 2)
+        if not setting.mouse_controls:
+            back_hint = "[ESC - cancel edit]" if visually_editing else "[ESC twice]" if d.settings_selection == "setting" else f"[{bind.back.upper()} | ESC]"
+        else:
+            back_hint = "[click to go back]" if visually_editing else "[click | ESC twice]" if d.settings_selection == "setting" else f"[{bind.back.upper()} | ESC]"
+        print(f"{reset}{xc}{back_hint:^19}{reset}", end="")
+
+        print("", end="", flush=True)
     if getattr(d, "settings_edit_flash", False):
         d.settings_edit_flash = False
         time.sleep(0.18)
@@ -1040,7 +970,7 @@ def settings2():
             k = key(
                 timeout=(
                     0.04
-                    if (animations_enabled() and (visually_editing or category_focused or extreme_animating() or value_animations_active() or any(name_preview_active(item) for item in visible_page)))
+                    if (animations_enabled() and (visually_editing or category_focused or any(name_preview_active(item) for item in visible_page)))
                     or (test_audio_visible and getattr(d, "settings_audio_test_until", 0))
                     or getattr(d, "settings_unavailable_until", 0)
                     else None
@@ -1065,35 +995,7 @@ def settings2():
                     draw_test_audio()
                     if not audio_test_active():
                         d.settings_audio_test_until = 0
-                if value_animations_active():
-                    for index, animated_item in enumerate(visible_page):
-                        if animated_item["attr"] not in d.settings_value_changes:
-                            continue
-                        raw = getattr(setting, animated_item["attr"])
-                        editing = settings_editor.active and settings_editor.item is animated_item
-                        if editing:
-                            raw = settings_editor.value
-                        locked = setting.setting_is_locked(animated_item["attr"])
-                        if locked:
-                            raw = setting.effective_setting(animated_item["attr"])
-                        label = format_setting_value(animated_item, raw)
-                        if animated_item["attr"] == "inventory_sort_order":
-                            label = inventory_sort_order_label(raw)
-                        draw_setting_value(animated_item, raw, str(label), SETTINGS_ROW + index * BOX_HEIGHT,
-                            d.settings_selection == "setting" and d.settings_cursor - 1 == d.settings_scroll + index,
-                            editing, False, locked)
                 sys.stdout.flush()
-                if d.settings_category == BATTLE_CATEGORY and d.settings_scroll == 0 and getattr(d, "settings_extreme_started", None) is not None:
-                    difficulty_item = page[0]
-                    difficulty_value = (
-                        settings_editor.value
-                        if settings_editor.active and settings_editor.item["attr"] == "battle_difficulty"
-                        else setting.battle_difficulty
-                    )
-                    draw_slider_setting_value(
-                        difficulty_item, difficulty_value, SETTINGS_ROW,
-                        selected=d.settings_selection == "setting" and d.settings_cursor == 1,
-                    )
                 if visually_editing:
                     if not focused_visible:
                         continue
@@ -1290,7 +1192,7 @@ def settings2():
                         or setting.setting_is_locked(hovered["attr"])
                         or hovered["type"] in ("keybind", "action")
                     ):
-                        sound("error2")
+                        sound("map_locked" if hovered.get("disabled") or setting.setting_is_locked(hovered["attr"]) else "error2")
                         continue
 
                     if settings_editor.active and settings_editor.item is not hovered:
@@ -1547,7 +1449,7 @@ def settings2():
                             return
                         result = settings_editor.begin(clicked, owner)
                         sound(
-                            "error2"
+                            "map_locked"
                             if result in ("disabled", "locked")
                             else "map_right"
                         )
@@ -1582,7 +1484,7 @@ def settings2():
                             return
                 continue
             else:
-                # Keyboard navigation follows focus; pointer scrolling only
+                # keyboard navigation follows focus; pointer scrolling only
                 # moves the viewport and leaves the focused control alone.
                 d.settings_manual_scroll = False
                 if not (settings_editor.active and settings_editor.item["type"] == "keybind"):
@@ -1592,7 +1494,7 @@ def settings2():
                 if d.settings_category == CONTROLS_CATEGORY and k.lower() == "ctrl/r":
                     # add this back when the reset confirmation screen is ready
                     # if not confirm_keybind_reset():
-                    #     continue
+                    # continue
                     bind.reset()
                     settings_editor.clear()
                     settings_editor.message = "All keybinds reset to defaults."
@@ -1636,8 +1538,6 @@ def settings2():
                             sound("map_switch3")
                     elif result == "cancelled":
                         d.settings_slider_dragging = False
-                        getattr(d, "settings_value_texts", {}).pop(settings_editor.item["attr"], None)
-                        getattr(d, "settings_value_changes", {}).pop(settings_editor.item["attr"], None)
                         sound("map_left")
                     elif result == "error":
                         d.settings_edit_flash = True
@@ -1753,7 +1653,7 @@ def settings2():
                         play_boolean_toggle_sound(settings_editor.value)
                     else:
                         sound(
-                            "error2"
+                            "map_locked"
                             if result in ("disabled", "locked")
                             else "map_right"
                         )

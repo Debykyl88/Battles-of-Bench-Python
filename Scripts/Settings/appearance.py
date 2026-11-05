@@ -1,5 +1,14 @@
 SETTINGS = [
     {
+        "name": "Menu theme",
+        "attr": "profile_menu_theme",
+        "type": "choice",
+        "choices": ["Automatic", "Day", "Dusk", "Night"],
+        "default": "Automatic",
+        "description": "Follow local time, or choose a theme for the next menu visit.",
+        "accepted": ["Automatic", "Day", "Dusk", "Night"],
+    },
+    {
         "name": "Number format",
         "attr": "number_format",
         "type": "choice",
@@ -61,11 +70,11 @@ SETTINGS = [
         "accepted": ['Off', 'On'],
     },
     {
-        "name": "Skip startup animation",
+        "name": "Skip profile selection",
         "attr": "disable_startup_animation",
         "type": "bool",
         "default": False,
-        "description": "Bypass the startup animation and dive straight into the game.",
+        "description": "Load the active profile and go straight to the village menu.",
         "accepted": ['Off', 'On'],
     },
 ]

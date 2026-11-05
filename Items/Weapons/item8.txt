@@ -1,1 +1,1 @@
-book;;0d;;Krita User Manual;;18;;100;;50.0;;Regeneration;;25;;The mental health destroyer.;;0.045;;add later...;;0;;0
+dagger;;03;;The Slightly Bent Ruler;;16;;72;;39.5;;Strength;;6;;Measures twice. Misses anyway.;;0.035;;Keen Edge;;1;;0

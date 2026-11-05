@@ -33,3 +33,24 @@ SETTINGS += [
         "accepted": ["Enter", "Click"],
     },
 ]
+
+
+SETTINGS.append({
+    "name": "Console autocomplete",
+    "attr": "console_autocomplete",
+    "type": "bool",
+    "default": True,
+    "description": "Show command suggestions and enable Tab completion in the text console.",
+    "accepted": ["Off", "On"],
+})
+
+
+SETTINGS.append({
+    "name": "Console autocomplete type",
+    "attr": "console_autocomplete_type",
+    "type": "choice",
+    "choices": ["Slashes", "Words"],
+    "default": "Slashes",
+    "description": "Suggest short slash flags or full words in the text console.",
+    "accepted": ["Slashes", "Words"],
+})

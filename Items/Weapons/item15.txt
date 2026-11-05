@@ -1,1 +1,1 @@
-bow;;0e;;The En Passanter;;20;;220;;150.0;;Defence;;9;;The chess player's ultimate trick.;;0.05;;+30 percent skill DMG.;;0;;0
+book;;0e;;Befriend a Shark in 30 Days;;25;;242;;185.8;;Regeneration;;19;;Contains sharks and... fanfics?!;;0.05;;A shark will attack after you do!;;0;;0

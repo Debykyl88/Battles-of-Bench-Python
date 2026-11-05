@@ -1,1 +1,1 @@
-dagger;;03;;The Slightly Bent Ruler;;15;;72;;39.5;;Strength;;6;;Measures twice. Misses anyway.;;0.035;;No ability.;;0;;0
+wand;;0e;;Wand of Galanb III.;;25;;173;;97.5;;Health;;149;;Government drones... ACTION!;;0.05;;3 pigeons will aid you in battle!;;0;;0

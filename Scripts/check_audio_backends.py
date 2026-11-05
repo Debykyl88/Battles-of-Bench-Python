@@ -35,7 +35,6 @@ class AudioChecks(unittest.TestCase):
         self.stack.enter_context(patch.object(audio, "_settings_stamp", None))
         self.stack.enter_context(patch.object(audio, "_settings_preview", {}))
         self.stack.enter_context(patch.object(audio, "external_music_playing", False))
-        self.stack.enter_context(patch.object(audio, "apple_audio_backend", None))
         self.stack.enter_context(patch.object(audio, "active_music_file", None))
         self.stack.enter_context(patch.object(audio, "active_ambient", {}))
         self.stack.enter_context(patch.object(audio, "ambient_fades", {}))
@@ -54,7 +53,6 @@ class AudioChecks(unittest.TestCase):
         with patch.object(audio, "refresh_audio_settings") as refresh:
             audio.set_external_music_playing(True)
             self.assertEqual(audio.get_volume("music"), 0)
-            self.assertEqual(audio.apple_settings()["gains"]["music"], 0)
             self.assertEqual(audio.get_volume("sound"), old_effects)
             self.assertEqual(audio.get_volume("ambient"), old_ambient)
             audio.set_external_music_playing(True)
@@ -156,9 +154,9 @@ class AudioChecks(unittest.TestCase):
         bundle_id = b"org.python.python"
         self.assertFalse(check())
 
-    def test_schema_exposes_persistent_mode(self):
-        self.assertEqual(PERSISTENT_DEFAULTS["audio_mode"], "Pygame")
-        self.assertIn("Apple Spatialize Stereo", SETTINGS_BY_ATTR["audio_mode"]["choices"])
+    def test_schema_keeps_directional_sound_without_apple_mode(self):
+        self.assertNotIn("audio_mode", PERSISTENT_DEFAULTS)
+        self.assertNotIn("audio_mode", SETTINGS_BY_ATTR)
         self.assertEqual(SETTINGS_BY_ATTR["spatial"]["name"], "Directional sound cues")
 
     def test_cache_eviction_is_lossless_and_honors_recency(self):
@@ -190,7 +188,7 @@ class AudioChecks(unittest.TestCase):
         self.assertEqual(audio.get_volume("music"), 0)
 
     def test_volume_preview_changes_playing_music_without_saving(self):
-        self.save(master=10, music=3, audio_mode="Pygame")
+        self.save(master=10, music=3)
         saved = self.settings.read_bytes()
         with patch.object(audio.pygame.mixer.music, "set_volume") as set_volume:
             audio.handle_udp_command("PREVIEW_AUDIO music 8")
@@ -201,19 +199,6 @@ class AudioChecks(unittest.TestCase):
             set_volume.assert_called_with(0.3)
             self.assertEqual(audio.get_volume("music"), 0.3)
 
-    def test_volume_preview_reaches_apple_backend_and_can_be_committed(self):
-        self.save(master=10, music=3, audio_mode="Apple Spatialize Stereo")
-        backend = Mock()
-        audio.apple_audio_backend = backend
-        with patch.object(audio.sys, "platform", "darwin"):
-            self.assertTrue(audio.preview_audio_settings("PREVIEW_AUDIO master 5"))
-            self.assertEqual(backend.send.call_args.args[0], "settings")
-            self.assertEqual(backend.send.call_args.kwargs["gains"]["music"], 0.15)
-            self.assertEqual(audio.get_volume("music"), 0.15)
-            self.save(master=5, music=3, audio_mode="Apple Spatialize Stereo")
-            audio.refresh_audio_settings()
-            self.assertEqual(audio._settings_preview, {})
-            self.assertEqual(audio.get_volume("music"), 0.15)
 
     def test_volume_preview_rejects_bad_values_without_changing_gain(self):
         self.save(master=10, music=3)
@@ -223,63 +208,6 @@ class AudioChecks(unittest.TestCase):
             self.assertFalse(audio.preview_audio_settings(command))
         self.assertEqual(audio.get_volume("music"), 0.3)
 
-    def test_native_commands_preserve_pitch_pan_and_precache(self):
-        backend = Mock()
-        audio.apple_audio_backend = backend
-        (self.root / "test.wav").touch()
-        audio.play_sound_thread("test", pitch=1.5, volume_key="sfx", pan=-0.7)
-        backend.send.assert_called_with("play", path=str(self.root / "test.wav"),
-                                        name="test", pitch=1.5, category="sfx", pan=-0.7, loop=False, fade=0.0)
-        audio.handle_udp_command("PRECACHE test 1.5")
-        backend.send.assert_called_with("preload", path=str(self.root / "test.wav"), pitch=1.5)
-        audio.handle_udp_command("STOP MUSIC")
-        backend.send.assert_called_with("stop", name="MUSIC")
-        audio.stop_specific_sound("test")
-        backend.send.assert_called_with("stop", name="test")
-        audio.stop_all_audio()
-        backend.send.assert_called_with("stop")
-
-    def test_switching_restarts_selected_music_and_preserves_settings(self):
-        backend = Mock()
-        audio.active_music_file = str(self.root / "music.wav")
-        with patch("Scripts.apple_audio.AppleAudio", return_value=backend), \
-             patch.object(audio, "MIXER_AVAILABLE", False), \
-             patch.object(audio, "ensure_pygame"), \
-             patch.object(audio, "_native_start_music") as standard_music, \
-             patch.object(audio.threading, "Thread"), patch.object(audio.sys, "platform", "darwin"):
-            self.save(audio_mode="Apple Spatialize Stereo", master=5, music=4, spatial=True)
-            audio.refresh_audio_settings()
-            self.assertIs(audio.apple_audio_backend, backend)
-            self.assertIn(unittest.mock.call("music", path=str(self.root / "music.wav"), name="music", fade=0.0), backend.send.call_args_list)
-            self.assertEqual(audio.apple_settings()["gains"]["music"], 0.2)
-            self.assertTrue(audio.apple_settings()["directional"])
-            self.save(audio_mode="Pygame", master=5, music=4)
-            with patch.object(audio, "MIXER_AVAILABLE", True), patch.object(audio.pygame.mixer, "music"), patch.object(audio.pygame.mixer, "stop"):
-                audio.refresh_audio_settings()
-            self.assertIsNone(audio.apple_audio_backend)
-            backend.close.assert_called_once()
-            self.assertEqual(audio.active_music_file, str(self.root / "music.wav"))
-
-    def test_unavailable_native_backend_falls_back(self):
-        with patch("Scripts.apple_audio.AppleAudio", side_effect=RuntimeError("missing compiler")), \
-             patch.object(audio, "MIXER_AVAILABLE", False), \
-             patch.object(audio, "ensure_pygame") as fallback, patch.object(audio.sys, "platform", "darwin"):
-            self.save(audio_mode="Apple Spatialize Stereo")
-            audio.refresh_audio_settings()
-            self.assertIsNone(audio.apple_audio_backend)
-            fallback.assert_called_once()
-
-    def test_crashed_native_backend_falls_back_on_next_effect(self):
-        backend = Mock()
-        backend.send.side_effect = BrokenPipeError("helper exited")
-        audio.apple_audio_backend = backend
-        (self.root / "test.wav").touch()
-        with patch.object(audio, "MIXER_AVAILABLE", False), \
-             patch.object(audio, "ensure_pygame"), patch.object(audio, "_native_play") as fallback:
-            audio.play_sound_thread("test", pitch=1, volume_key="sfx", pan=0)
-            self.assertIsNone(audio.apple_audio_backend)
-            backend.close.assert_called_once()
-            fallback.assert_called_once_with(str(self.root / "test.wav"), 1)
 
     def test_pcm_cache_hit_does_not_wait_for_decoder_lock(self):
         cache = audio.SoundCache(8)
@@ -317,36 +245,6 @@ class AudioChecks(unittest.TestCase):
             self.assertLess(first.get_length(), sound.get_length())
             np.testing.assert_array_equal(audio.pygame.sndarray.array(sound), original)
 
-    def test_music_argument_is_fade_not_pitch(self):
-        backend = Mock()
-        audio.apple_audio_backend = backend
-        (self.root / "Music").mkdir()
-        (self.root / "Music" / "music_xyz.wav").touch()
-        for argument, seconds in (("", 0.0), (" 0", 0.0), (" 1", 1.0), (" 2.5", 2.5)):
-            parsed = audio.parse_play_request("music_xyz" + argument)
-            audio.play_sound_thread(*parsed)
-            backend.send.assert_called_with("music", path=str(self.root / "Music" / "music_xyz.wav"),
-                                            name="music_xyz", fade=seconds)
-        self.assertEqual(audio.parse_play_request("button 1.5")[1], 1.5)
-        self.assertIsNone(audio.parse_play_request("button")[1])
-
-    def test_ambient_prefix_loop_fade_stop_and_deduplication(self):
-        backend = Mock()
-        audio.apple_audio_backend = backend
-        for name in ("ambient_forest", "ambience_1"):
-            (self.root / (name + ".wav")).touch()
-            audio.play_sound_thread(name, volume_key="sound")
-            backend.send.assert_called_with("play", path=str(self.root / (name + ".wav")), name=name,
-                                            pitch=1.0, category="ambient", pan=0.0, loop=True, fade=3.0)
-            count = backend.send.call_count
-            audio.play_sound_thread(name)
-            self.assertEqual(backend.send.call_count, count)
-        audio.handle_udp_command("STOP AMBIENT")
-        self.assertFalse(audio.active_ambient)
-        backend.send.assert_called_with("stop", name="AMBIENT")
-        audio.play_sound_thread("ambience_1")
-        audio.stop_specific_sound("ambience_1")
-        self.assertFalse(audio.active_ambient)
 
     def test_dummy_ambient_loop_and_fade_follow_volume_and_mute(self):
         audio.ensure_pygame()
@@ -376,8 +274,31 @@ class AudioChecks(unittest.TestCase):
         audio.stop_ambient()
         self.assertFalse(channel.get_busy())
 
+    def test_crossfade_music_keeps_its_name_when_ambience_is_fading(self):
+        audio.ensure_pygame()
+        self.addCleanup(audio.pygame.mixer.quit)
+        (self.root / "Music").mkdir()
+        for path in (self.root / "ambience_underwater.wav", self.root / "Music/day_test.wav"):
+            with wave.open(str(path), "wb") as stream:
+                stream.setnchannels(2); stream.setsampwidth(2); stream.setframerate(44100)
+                stream.writeframes(bytes(44100 * 4))
+        with patch.object(audio, "channel_sound_names", {}), \
+             patch.object(audio, "channel_categories", {}), \
+             patch.object(audio, "music_channel", None), \
+             patch.object(audio, "music_channel_id", 0), \
+             patch.object(audio.threading, "Thread", return_value=Mock()):
+            audio.play_sound_thread("ambience_underwater")
+            self.assertIn("ambience_underwater", audio.ambient_fades)
+            audio.crossfade_music("day_test", 0.8)
+            channel = audio.music_channel
+            self.assertEqual(audio.channel_sound_names[audio.music_channel_id], "day_test")
+            self.assertTrue(channel.get_busy())
+            audio.stop_specific_sound("ambience_underwater")
+            self.assertTrue(channel.get_busy())
+            audio.stop_specific_sound("day_test")
+            self.assertFalse(channel.get_busy())
+
     def test_stopping_an_effect_retains_unrelated_music_and_fade(self):
-        audio.apple_audio_backend = Mock()
         audio.active_music_file = "music_xyz.wav"
         audio.music_fade = (123.0, 2.0)
         audio.stop_specific_sound("button")
@@ -387,17 +308,6 @@ class AudioChecks(unittest.TestCase):
         self.assertIsNone(audio.active_music_file)
         self.assertIsNone(audio.music_fade)
 
-    def test_mode_switch_restarts_ambient_loops(self):
-        backend = Mock()
-        audio.apple_audio_backend = backend
-        (self.root / "ambient_test.wav").touch()
-        audio.play_sound_thread("ambient_test")
-        self.save(audio_mode="Pygame")
-        with patch.object(audio, "MIXER_AVAILABLE", True), patch.object(audio, "ensure_pygame"), \
-             patch.object(audio.pygame.mixer, "music"), patch.object(audio, "play_sound_thread") as play:
-            audio.refresh_audio_settings()
-            play.assert_called_once_with("ambient_test", 1.0)
-        backend.close.assert_called_once()
 
     def test_standard_music_fade_uses_seconds(self):
         audio.ensure_pygame()
@@ -419,49 +329,6 @@ class AudioChecks(unittest.TestCase):
         self.assertAlmostEqual(audio.pygame.mixer.music.get_volume(), 0.2, delta=0.01)
         audio.stop_music()
         self.assertIsNone(audio.music_fade)
-
-
-@unittest.skipUnless(os.sys.platform == "darwin", "macOS-only converter")
-class NativeConversionChecks(unittest.TestCase):
-    def test_native_mixer_and_pcm_buffers(self):
-        from Scripts.apple_audio import build_helper
-        binary = build_helper(Path(__file__).resolve().parent.parent)
-        result = subprocess.run([str(binary), "--check-playback"], check=True,
-                                capture_output=True, text=True, timeout=15)
-        self.assertIn("Playback fades and lossless panning passed", result.stdout)
-
-    def test_native_stereo_pitch_and_rate_conversion(self):
-        from Scripts.apple_audio import build_helper
-        binary = build_helper(Path(__file__).resolve().parent.parent)
-        with tempfile.TemporaryDirectory() as directory:
-            root = Path(directory)
-            for sample_rate, channels in ((44100, 2), (48000, 1)):
-                frames = np.arange(sample_rate)
-                left = np.sin(frames * 2 * np.pi * 440 / sample_rate) * 12000
-                right = np.sin(frames * 2 * np.pi * 880 / sample_rate) * 6000
-                original = np.column_stack((left, right)).astype("<i2") if channels == 2 else left.astype("<i2")
-                source = root / "tone.wav"
-                with wave.open(str(source), "wb") as stream:
-                    stream.setnchannels(channels)
-                    stream.setsampwidth(2)
-                    stream.setframerate(sample_rate)
-                    stream.writeframes(original.tobytes())
-                for pitch in (1, 2, 0.5):
-                    with self.subTest(sample_rate=sample_rate, channels=channels, pitch=pitch):
-                        output = root / "output.pcm"
-                        subprocess.run([str(binary), "--decode", str(source), str(pitch), str(output)],
-                                       check=True, capture_output=True, timeout=15)
-                        decoded = np.fromfile(output, dtype="<f4").reshape(-1, 2)
-                        self.assertLessEqual(abs(len(decoded) - round(44100 / pitch)), 2)
-                        for channel in (0, 1):
-                            spectrum = np.abs(np.fft.rfft(decoded[:, channel]))
-                            peak_hz = spectrum.argmax() * 44100 / len(decoded)
-                            expected_hz = (880 if channels == 2 and channel == 1 else 440) * pitch
-                            self.assertAlmostEqual(peak_hz, expected_hz, delta=2)
-                        if sample_rate == 44100 and pitch == 1:
-                            np.testing.assert_array_equal(decoded, original.astype(np.float32) / 32768)
-                        if channels == 1:
-                            np.testing.assert_array_equal(decoded[:, 0], decoded[:, 1])
 
 
 if __name__ == "__main__":

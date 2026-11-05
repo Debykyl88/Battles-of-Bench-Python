@@ -1,4 +1,3 @@
-"""Original battle state transitions, combat display and victory interface."""
 from Scripts.functions import CHARACTER_MAX_LEVEL
 from Scripts.battle import apply_difficulty
 from Scripts.battle import attack_damage
@@ -6,10 +5,67 @@ from Scripts.console_input import key
 import math
 import random
 import re
+from Scripts.encounters import (
+    CONDITIONS, PERSONALITIES, TRAIT_DESCRIPTIONS, Expedition, action_cost,
+    equipped_traits, focus_key, gear_drop, guard_key, healing_factor, intent_text,
+    player_action, resolve_enemy_action, scaled_enemy, store_gear,
+)
 from Scripts.battle import short_action_log
 import shutil
 import sys
 import time
+
+
+def _silence_battle_music():
+    from Scripts.functions import game, sound
+    if not getattr(game, "battle_music_paused", False):
+        sound("STOP MUSIC")
+        sound("STOP AMBIENT")
+        game.battle_music_paused = True
+
+
+def warrior_hit(player, enemy, power_percent=100, bonus_crit=0):
+    base_damage, _ = attack_damage(player, enemy)
+    damage = max(0, round(base_damage * power_percent / 100))
+    if getattr(enemy, "guarding", False):
+        damage = round(damage * .5)
+    if getattr(player, "last_combat_action", "") == "skill" and getattr(player, "counterweight_ready", False):
+        damage = round(damage * 1.35)
+        player.counterweight_ready = False
+    crit_rate = max(0, min(100, float(getattr(player, "crit_rate", 0)) + bonus_crit))
+    critical = random.random() * 100 < crit_rate
+    if critical:
+        damage = round(damage * (1 + float(getattr(player, "crit_damage", 0)) / 100))
+    if critical:
+        player.action_critical = True
+    return damage, critical
+
+
+def finish_player_action(damage=0):
+    from Scripts.functions import d, enemy, game, player, reset, x7
+
+    if getattr(player, "action_critical", False) and "Quickening" in getattr(player, "combat_traits", ()):
+        player.av += 12
+        d.latest_action += "\nQuickening restored 12 AV."
+    player.action_critical = False
+    if damage > 0 and getattr(player, "life_steal", 0) > 0:
+        stolen = round(
+            damage * (player.life_steal / 100) * healing_factor(enemy)
+            * getattr(player, "healing_received_multiplier", 1)
+        )
+        player.hp = min(player.total_hp, player.hp + stolen)
+        d.latest_action += f"\n🩸 Life steal restored {stolen} HP."
+    player.hp = min(player.total_hp, player.hp)
+    enemy.hp = max(0, enemy.hp)
+    d.av_difference = player.av - enemy.av
+    d.latest_action += f"\n{x7}{'─' * 60}{reset}\n"
+    lines = short_action_log(d.latest_action)
+    if lines:
+        history = list(getattr(d, "battle_action_history", []))
+        history.append(("You", "  •  ".join(lines)))
+        d.battle_action_history = history[-5:]
+    battle_show_data()
+    game.goto = after_attack
 
 
 def battle():
@@ -17,6 +73,8 @@ def battle():
     from Scripts.functions import cls, d, game
 
 
+    _silence_battle_music()
+    game.expedition = None
     d.frombattle = True
     d.first_turn = True
     d.latest_action = ""
@@ -26,119 +84,34 @@ def battle():
     return
 
 
-def whose_turn():
-    from Scripts.functions import enemy, player
-
-    if player.av >= 100 and player.av >= enemy.av:
-        return "player" # player
-    if enemy.av >= 100 and enemy.av > player.av:
-        return "enemy" # enemy
-    return "none"
-
-
 def player_turn():
-    from Scripts.Screens.main_menu import mainmenu
-    from Scripts.functions import bind, d, enemy, game, player, reset, setting, xf, xlred, xlyellow
-
-
-    d.latest_action += f"\n  {xf}→ Your turn, waiting for key..."
+    from Scripts.functions import bind, game
     battle_show_data()
-    k = key()
-    if k == "2" and setting.debug_shortcuts:
-        player.hp = max(1, round(player.total_hp * 0.2))
-        d.latest_action = f"{xlyellow}⚙  HP set to 20%{reset}"
-        battle_show_data()
-        return
-    elif k == "6" and setting.debug_shortcuts:
-        player.hp = max(1, round(player.total_hp * 0.6))
-        d.latest_action = f"{xlyellow}⚙  HP set to 60%{reset}"
-        battle_show_data()
-        return
-    elif k == "0" and setting.debug_shortcuts:
-        enemy.hp = 0
-        game.goto = battle_win
-        return
-    elif k.lower() == bind.attack:
-        game.goto = battle_attack
-        return
-    elif k.lower() == bind.skill:
-        game.goto = battle_skill
-        return
-    elif k.lower() == bind.ult:
-        game.goto = battle_ult
-        return
-    elif k.lower() == bind.heal:
-        game.goto = battle_heal
-        return
-    elif k.lower() == bind.forfeit:
-        print(f"{xlred}Forfeit this battle? {bind.confirm.upper()} / {bind.deny.upper()}{reset}")
-        while True:
-            answer = key().lower()
-            if answer in (bind.confirm, "enter"):
-                game.goto = mainmenu
-                return
-            if answer in (bind.deny, bind.back, "esc"):
-                game.goto = player_turn
-                return
-
-
-def enemy_turn():
-    from Scripts.functions import d, game, xf
-
-    d.latest_action += f"\n  {xf}→ Enemy's turn, attacking..."
-    game.goto = enemy_attack
-    return
-
-
-def new_turn():
-    from Scripts.functions import d, enemy, format_number, game, player, reset, xb, xf
-
-
-    d.latest_action += f"\n  {xf}→ New turn started!"
-    if not d.first_turn:
-         if player.regen > 0:
-             heal_amount = round(
-                 player.total_hp
-                 * (player.regen / 100)
-                 * getattr(player, "healing_received_multiplier", 1)
-             )
-             player.hp = min(player.total_hp, player.hp + heal_amount)
-             d.latest_action += f"\n  {xb}💧  Regenerated {format_number(heal_amount)} HP{reset}"
-    d.first_turn = False
-    
-    # if player hp is above max, set it to max
-    if player.hp >= player.total_hp:
-        player.hp = player.total_hp
-        
-    # regen action values
-    player.av += player.speed
-    enemy.av += enemy.speed
-
-    d.av_difference = player.av - enemy.av
-
-    # check for whose turn it is
-    turn = whose_turn()
-    if turn == "player":
-        game.goto = player_turn
-        return
-    elif turn == "enemy":
-        game.goto = enemy_turn
-        return
-    else:
-        game.goto = new_turn # keep regenerating until someone can act
-        return
+    print(f"[{bind.attack.upper()}] Attack")
+    while True:
+        pressed = key(mouse=False)
+        if isinstance(pressed, str) and pressed.lower() == bind.attack.lower():
+            game.goto = battle_attack
+            return
 
 
 def battle_lose():
     from Scripts.Screens.main_menu import mainmenu
-    from Scripts.functions import bold, cls, enemy, game, reset, x8, xb, xf
+    from Scripts.functions import bold, cls, enemy, game, reset, setting, x8, xb, xf
 
 
+    abandon_expedition()
     cls()
     print(f"{xb}{bold}=== YOU LOSE ==={reset}")
     print(f"{xf}You have been defeated by the {enemy.name}.")
-    print(f"{x8}Press any key to return to the main menu.{reset}")
-    key()
+    print(f"{x8}Press any key or click to return to the main menu.{reset}")
+    while True:
+        pressed = key(mouse=getattr(setting, "mouse_controls", False))
+        if isinstance(pressed, dict):
+            if pressed.get("event") == "down" and pressed.get("button") == "left":
+                break
+        elif isinstance(pressed, str) and pressed != "TIMEOUT":
+            break
     game.goto = mainmenu
     return
 
@@ -151,8 +124,8 @@ def battle_win_title(text, start_row):
     print(f"""
 [{start_row+1};1H#3{xlyellow}                 ╭────────────────────────╮
 [{start_row+2};1H#4{xlyellow}                 ╭────────────────────────╮
-[{start_row+3};1H#3{xlyellow}                 │{" " * ((24 - len(text)) // 2)}{xa}{bold}{shine(text=text,offset=time.time(),bold=True,color=(240, 232, 158))}{reset}{xlyellow}{" " * ((24 - len(text)) // 2)}│
-[{start_row+4};1H#4{xlyellow}                 │{" " * ((24 - len(text)) // 2)}{xa}{bold}{shine(text=text,offset=time.time(),bold=True,color=(240, 232, 158))}{reset}{xlyellow}{" " * ((24 - len(text)) // 2)}│
+[{start_row+3};1H#3{xlyellow}                 │{" " * ((24 - len(text)) // 2)}{xa}{bold}{shine(text=text,offset=time.time(),bold=True,color=(240, 232, 158))}{reset}{xlyellow}{" " * (24 - len(text) - (24 - len(text)) // 2)}│
+[{start_row+4};1H#4{xlyellow}                 │{" " * ((24 - len(text)) // 2)}{xa}{bold}{shine(text=text,offset=time.time(),bold=True,color=(240, 232, 158))}{reset}{xlyellow}{" " * (24 - len(text) - (24 - len(text)) // 2)}│
 [{start_row+5};1H#3{xlyellow}                 ╰────────────────────────╯
 [{start_row+6};1H#4{xlyellow}                 ╰────────────────────────╯
 """,flush=False)
@@ -164,17 +137,20 @@ def battle_win_progress(text_row, progress_text, bar, xp_bar_length,
     from Scripts.functions import reset, visible_len, xb0, xlyellow
 
 
-    print(f"""
-[{text_row+5};1H#5{xlyellow}{" "*(shutil.get_terminal_size(fallback=(128, 36)).columns - 1)}
-[{text_row+6};1H#5{xlyellow}{" " * ((shutil.get_terminal_size(fallback=(128, 36)).columns - visible_len(progress_text)) // 2 - 3)}{progress_text}
-[{text_row+7};1H#5{xlyellow}{" "*(shutil.get_terminal_size(fallback=(128, 36)).columns - 1)}
-[{text_row+8};1H#5{xlyellow}{" "*33}{f"{xb0} "*(xp_bar_length+4)}{reset}
-[{text_row+9};1H#5{xlyellow}{" "*33}{xb0}  {bar}{xb0}  {reset}
-[{text_row+10};1H#5{xlyellow}{" "*33}{xb0}  {bar}{xb0}  {reset}
-[{text_row+11};1H#5{xlyellow}{" "*33}{f"{xb0} "*(xp_bar_length+4)}{reset}
+    from Scripts.Screens.terminal_frame import compose_output
+    frame = f"""
+[{text_row+5};1H#5\x1b[0m\x1b[2K{xlyellow}{" "*(shutil.get_terminal_size(fallback=(126, 36)).columns - 1)}
+[{text_row+6};1H#5\x1b[0m\x1b[2K{xlyellow}{" " * ((shutil.get_terminal_size(fallback=(126, 36)).columns - visible_len(progress_text)) // 2 - 3)}{progress_text}
+[{text_row+7};1H#5\x1b[0m\x1b[2K{xlyellow}{" "*(shutil.get_terminal_size(fallback=(126, 36)).columns - 1)}
+[{text_row+8};1H#5\x1b[0m\x1b[2K{xlyellow}{" "*33}{f"{xb0} "*(xp_bar_length+4)}{reset}
+[{text_row+9};1H#5\x1b[0m\x1b[2K{xlyellow}{" "*33}{xb0}  {bar}{xb0}  {reset}
+[{text_row+10};1H#5\x1b[0m\x1b[2K{xlyellow}{" "*33}{xb0}  {bar}{xb0}  {reset}
+[{text_row+11};1H#5\x1b[0m\x1b[2K{xlyellow}{" "*33}{f"{xb0} "*(xp_bar_length+4)}{reset}
 [{text_row+9};{xp_notification_column}H#5{levelup_notice_frame}
 [{text_row+10};{xp_notification_column}H#5{color_notice_frame}
-""",flush=True)
+"""
+    row_modes = "".join(f"\x1b[{row};1H\x1b#5" for row in range(text_row + 5, text_row + 12))
+    print("\x1b[?2026h" + row_modes + compose_output(frame) + "\x1b[?2026l", end="", flush=True)
 
 
 def battle_win_notice(text, started, width, duration, strong=True):
@@ -190,7 +166,10 @@ def battle_win_notice(text, started, width, duration, strong=True):
     # fade from light to dark
     progress = max(0.0, min(1.0, elapsed / duration))
     shade = round(242 + (55 - 242) * progress)
-    style = bold if strong else unbold
+    if strong:
+        style = bold
+    else:
+        style = unbold
     return f"{rgb(shade, shade, shade)}{style}{text.ljust(width)}{reset}"
 
 
@@ -304,19 +283,29 @@ def battle_win_number_lines(number):
 
 
 def battle_win_gold(amount, balance, row, counting=False):
-    from Scripts.functions import bold, format_number, reset, visible_len, x7, xf, xlyellow
+    from Scripts.functions import bold, format_number, game, reset, visible_len, x7, xf, xlyellow
 
 
     amount_text = format_number(amount)
     balance_text = format_number(balance + amount)
-    plain_text = f"¤ +{amount_text} gold → {balance_text}"
+    if getattr(game, 'expedition', None) is not None:
+        label = 'carried'
+    else:
+        label = 'gold'
+    plain_text = f"¤ +{amount_text} {label} → {balance_text}"
     # double-size text uses twice the cells
     column = max(1, (shutil.get_terminal_size(fallback=(128, 36)).columns - visible_len(plain_text) * 2) // 4)
     plus = f"{xlyellow}{bold}+{reset}"
     number = f"{xlyellow}{bold}{amount_text}{reset}"
-    text = f"{xf}¤ {reset}{plus}{number}{xlyellow} gold{reset}{xf} → {reset}{x7}{balance_text}{reset}"
-    color = xlyellow if counting else ""
-    ending = reset if counting else ""
+    text = f"{xf}¤ {reset}{plus}{number}{xlyellow} {label}{reset}{xf} → {reset}{x7}{balance_text}{reset}"
+    if counting:
+        color = xlyellow
+    else:
+        color = ''
+    if counting:
+        ending = reset
+    else:
+        ending = ''
     print(f"""
 \x1b[{row};1H\x1b[2K\x1b#3{color}{" " * (column - 1)}{text}{ending}
 \x1b[{row + 1};1H\x1b[2K\x1b#4{color}{" " * (column - 1)}{text}{ending}
@@ -327,12 +316,10 @@ def battle_win_colors(level, colors):
     from Scripts.functions import rgback, x8
 
 
-    color = x8
-    values = (94, 94, 94)
-    for required_level, text_color, rgb_values in colors:
-        if level >= required_level:
-            color = text_color
-            values = rgb_values
+    from Scripts.functions import player, rgb
+    from Scripts.player_colors import color_values
+    values = color_values(player, level)
+    color = rgb(*values)
 
     dark_values = []
     for value in values:
@@ -420,6 +407,13 @@ def battle_win_count_gold(totalgold, gold_balance_start, gold_row, celebration_m
             draw_text(confirmation_column, 34, confirmation_prompt_frame)
 
 
+def xp_conversion_gold(xp):
+    xp = max(0, int(xp))
+    if xp <= 200:
+        return xp
+    return round(200 + 200 * math.log1p((xp - 200) / 200))
+
+
 def battle_win_draw_number(lines, row, column, width, color, bonus_text, highlight_rows=()):
     from Scripts.functions import background_blocks, pad_visible, reset, xbf
 
@@ -433,7 +427,7 @@ def battle_win_draw_number(lines, row, column, width, color, bonus_text, highlig
         suffix = ""
         if offset == 4:
             suffix = f" {bonus_text}{reset}"
-        frame.append(f"\x1b[{row + offset};{column}H\x1b#5{rendered}{suffix}")
+        frame.append(f"\x1b[{row + offset};1H\x1b#5\x1b[0m\x1b[2K\x1b[{row + offset};{column}H{rendered}{suffix}")
     print("\n".join(frame), end="", flush=False)
 
 
@@ -483,6 +477,8 @@ def battle_win():
     else:
         screen_wipe("normal",10)
     
+    from Scripts.Screens.battle_layout import normal_rows
+    print(normal_rows(), end="", flush=True)
     totalxp = round(enemy.xp_reward + health_xp_bonus)
     gold_reward = max(0, int(enemy.gold_reward))
     totalgold = max(0, round(gold_reward * health_ratio ** 0.75))
@@ -501,30 +497,21 @@ def battle_win():
     animated_xp = max(0, int(getattr(player, "xp", 0)))
     animated_xpneeded = max(1, int(getattr(player, "xpneeded", 1)))
     earned_xp = 0
+    converted_xp = 0
     xp_required_for_next = animated_xpneeded
     if animated_level >= CHARACTER_MAX_LEVEL:
         xp_required_for_next = 0
 
-    thresholds = [
-        (0, x8), (5, x7), (10, xf), (15, x3), (20, x9), (25, xb),
-        (30, x2), (35, xa), (40, xlorange), (45, xlyellow), (50, xe),
-        (55, x5), (60, xd), (65, xlred), (70, xc), (75, x4),
-        (80, rgb(184, 172, 246)), (85, rgb(254, 163, 98)),
-        (90, rgb(186, 243, 219)), (95, rgb(255, 131, 101)),
-        (100, rgb(227, 62, 57)),
-    ]
-    # remember rgb values too, no need to read ansi codes at every level-up
-    level_colors = []
-    color_milestones = []
-    for required_level, color in thresholds:
-        match = re.search(r"38;2;(\d+);(\d+);(\d+)m", color)
-        if match:
-            values = tuple(int(value) for value in match.groups())
-        else:
-            values = (94, 94, 94)
-        level_colors.append((required_level, color, values))
-        if required_level > 0:
-            color_milestones.append(required_level)
+    from Scripts.player_colors import PALETTE
+    new_level_colors = []
+    for (listed_level, listed__, listed_values) in PALETTE:
+        new_level_colors.append((listed_level, rgb(*listed_values), listed_values))
+    level_colors = new_level_colors
+    new_color_milestones = []
+    for (listed_level, listed___, listed___) in PALETTE:
+        if listed_level > 1:
+            new_color_milestones.append(listed_level)
+    color_milestones = new_color_milestones
     player_color, xp_color, xp_dark_color = battle_win_colors(animated_level, level_colors)
     levelup_notice = ""
     color_notice = ""
@@ -535,11 +522,14 @@ def battle_win():
     color_notice_frame = " " * notice_width
 
     def battle_add_xp(amount):
-        nonlocal animated_xp, animated_level, animated_xpneeded
+        nonlocal animated_xp, animated_level, animated_xpneeded, converted_xp
         nonlocal levelup_notice, levelup_notice_start, color_notice, color_notice_start
         nonlocal player_color, xp_color, xp_dark_color
 
-        # add xp, keep leveling until we don't have enough anymore
+        # xp earned at the cap converts directly; existing stored xp is preserved.
+        if animated_level >= CHARACTER_MAX_LEVEL:
+            converted_xp += amount
+            return
         animated_xp += amount
         while (
             animated_level < CHARACTER_MAX_LEVEL
@@ -548,7 +538,7 @@ def battle_win():
             xp_for_next = animated_xpneeded
             animated_xp -= xp_for_next
             animated_level += 1
-            sound("inside_levelup")
+            sound("craft1")
             levelup_notice = "Level up!"
             levelup_notice_start = time.perf_counter()
             if animated_level in color_milestones:
@@ -558,8 +548,15 @@ def battle_win():
                 xp_for_next = round(xp_for_next + 15 + animated_level / 4)
             animated_xpneeded = round(xp_for_next)
             player_color, xp_color, xp_dark_color = battle_win_colors(animated_level, level_colors)
+            if animated_level >= CHARACTER_MAX_LEVEL:
+                converted_xp += animated_xp
+                animated_xp = 0
 
-    gold_balance_start = int(getattr(player, "money", 0))
+    run = getattr(game, "expedition", None)
+    if run is not None and run.active:
+        gold_balance_start = run.gold
+    else:
+        gold_balance_start = int(getattr(player, 'money', 0))
     gold_row = 31
 
     title_text = random.choice([
@@ -570,6 +567,15 @@ def battle_win():
         "your path to level",
         "your quest to level",
     ])
+
+    def victory_progress_text():
+        if animated_level >= CHARACTER_MAX_LEVEL:
+            return f"{bold}{player_color}XP earned - automatically converted into gold:{reset}"
+        next_level = animated_level + 1
+        return (
+            f"{bold}{player_color}XP earned{unbold} {xf}· {title_text} "
+            f"{bold}{player_color}{next_level}:{reset}"
+        )
     
     if celebration_mode > 0:
         move(4,1)
@@ -578,8 +584,8 @@ def battle_win():
 #5{" "*120}
 #3{xlyellow}                 ╭────────────────────────╮
 #4{xlyellow}                 ╭────────────────────────╮
-#3{xlyellow}                 │{" " * ((24 - len(text)) // 2)}{xa}{bold}{shine(text=text,offset=time.time(),bold=True,color=(240, 232, 158))}{reset}{xlyellow}{" " * ((24 - len(text)) // 2)}│
-#4{xlyellow}                 │{" " * ((24 - len(text)) // 2)}{xa}{bold}{shine(text=text,offset=time.time(),bold=True,color=(240, 232, 158))}{reset}{xlyellow}{" " * ((24 - len(text)) // 2)}│
+#3{xlyellow}                 │{" " * ((24 - len(text)) // 2)}{xa}{bold}{shine(text=text,offset=time.time(),bold=True,color=(240, 232, 158))}{reset}{xlyellow}{" " * (24 - len(text) - (24 - len(text)) // 2)}│
+#4{xlyellow}                 │{" " * ((24 - len(text)) // 2)}{xa}{bold}{shine(text=text,offset=time.time(),bold=True,color=(240, 232, 158))}{reset}{xlyellow}{" " * (24 - len(text) - (24 - len(text)) // 2)}│
 #3{xlyellow}                 ╰────────────────────────╯
 #4{xlyellow}                 ╰────────────────────────╯
 """)
@@ -594,22 +600,31 @@ def battle_win():
     max_number_shifts = 5
     xp_bar_length = 50
     xp_notification_column = 33 + xp_bar_length + 6
-    next_level = str(animated_level + 1) if animated_level < CHARACTER_MAX_LEVEL else "MAX"
-    progress_text = f"{bold}{player_color}XP earned{unbold} {xf}· {title_text} {bold}{player_color}{next_level}:{reset}"
-    xp_animation_tick_count = max(1, math.ceil(totalxp / xp_animation_tick_amount)) if totalxp > 0 else 1
+    progress_text = victory_progress_text()
+    if totalxp > 0:
+        xp_animation_tick_count = max(1, math.ceil(totalxp / xp_animation_tick_amount))
+    else:
+        xp_animation_tick_count = 1
     xp_animation_start = time.perf_counter()
 
-    milestone_values = sorted(set(
-        round(totalxp * milestone_ratio) for milestone_ratio in (0.8, 0.85, 0.9, 0.95, 0.98, 0.99, 1)
-    )) if totalxp > 0 else []
-    xp_milestones = milestone_values if celebration_mode > 0 else []
+    if totalxp > 0:
+        milestone_values = sorted(set((round(totalxp * milestone_ratio) for milestone_ratio in (0.8, 0.85, 0.9, 0.95, 0.98, 0.99, 1))))
+    else:
+        milestone_values = []
+    if celebration_mode > 0:
+        xp_milestones = milestone_values
+    else:
+        xp_milestones = []
     milestone_index = 0
     if celebration_mode == 0:
         # match the animated resting coordinates
         milestone_count = min(max_title_shifts, len(set(milestone_values)))
         start_row += milestone_count
         text_row += min(max_number_shifts, milestone_count)
-    if celebration_mode > 0:
+    # animate the earned reward at every level. at the level cap, the level
+    # progress bar remains full while the number and moving title still animate.
+    animate_xp = celebration_mode > 0
+    if animate_xp:
         count_values = range(xp_animation_tick_count)
     else:
         count_values = range(1)
@@ -620,7 +635,7 @@ def battle_win():
     # count the earned xp
     for xp_tick in count_values:
         if totalxp > 0:
-            if celebration_mode == 0:
+            if not animate_xp:
                 xp_tick_start = 0
                 xp_tick_end = totalxp
             else:
@@ -659,12 +674,14 @@ def battle_win():
 
         levelup_notice_frame = battle_win_notice(levelup_notice, levelup_notice_start, notice_width, notice_fade_duration)
         color_notice_frame = battle_win_notice(color_notice, color_notice_start, notice_width, notice_fade_duration)
-        bonus_text = shine(text=bonus_label, offset=time.time(), bold=True, color=(242, 242, 242)) if bonus_label else " "
+        if bonus_label:
+            bonus_text = shine(text=bonus_label, offset=time.time(), bold=True, color=(242, 242, 242))
+        else:
+            bonus_text = ' '
         art = reward_number_art(earned_xp, background=xp_color)
         length = max(visible_len(art[0]), visible_len(art[1]), visible_len(art[2]), visible_len(art[3]), visible_len(art[4]))
         text_column = max(1, shutil.get_terminal_size(fallback=(128, 36)).columns // 2 - (length // 2) - 3)
-        next_level = str(animated_level + 1) if animated_level < CHARACTER_MAX_LEVEL else "MAX"
-        progress_text = f"{bold}{player_color}XP earned{unbold} {xf}· {title_text} {bold}{player_color}{next_level}:{reset}"
+        progress_text = victory_progress_text()
         print(f"""
 [{text_row};1H#5[2K[{text_row};{text_column}H{pad_visible(art[0], length)}
 [{text_row+1};1H#5[2K[{text_row+1};{text_column}H{pad_visible(art[1], length)}
@@ -683,25 +700,30 @@ def battle_win():
                             xp_notification_column, levelup_notice_frame, color_notice_frame)
         
         
-        if celebration_mode > 0 and totalxp > 0:
+        if animate_xp and totalxp > 0:
             target = xp_animation_start + (xp_tick + 1) * xp_animation_duration / xp_animation_tick_count
             time.sleep(max(0, target - time.perf_counter()))
-    next_level = str(animated_level + 1) if animated_level < CHARACTER_MAX_LEVEL else "MAX"
-    progress_text = f"{bold}{player_color}XP earned{unbold} {xf}· {title_text} {bold}{player_color}{next_level}:{reset}"
+    progress_text = victory_progress_text()
     print(f"""
-    [{start_row+3};1H#3{xlyellow}                 │{" " * ((24 - len(text)) // 2)}{shine(text=text,offset=time.time(),bold=True,color=(240, 232, 158))}{xlyellow}{" " * ((24 - len(text)) // 2)}│
-    [{start_row+4};1H#4{xlyellow}                 │{" " * ((24 - len(text)) // 2)}{shine(text=text,offset=time.time(),bold=True,color=(240, 232, 158))}{xlyellow}{" " * ((24 - len(text)) // 2)}│
+    [{start_row+3};1H#3{xlyellow}                 │{" " * ((24 - len(text)) // 2)}{shine(text=text,offset=time.time(),bold=True,color=(240, 232, 158))}{xlyellow}{" " * (24 - len(text) - (24 - len(text)) // 2)}│
+    [{start_row+4};1H#4{xlyellow}                 │{" " * ((24 - len(text)) // 2)}{shine(text=text,offset=time.time(),bold=True,color=(240, 232, 158))}{xlyellow}{" " * (24 - len(text) - (24 - len(text)) // 2)}│
     """,flush=True)
     extra_xp = 0
     bonus_label = ""
     bonus_text = " "
     if remaining_hp_pct >= 80:
         star_tier = 3
-        extra_xp = 100 if animated_level >= CHARACTER_MAX_LEVEL else round(xp_required_for_next * 0.10)
+        if animated_level >= CHARACTER_MAX_LEVEL:
+            extra_xp = 100
+        else:
+            extra_xp = round(xp_required_for_next * 0.1)
         bonus_label = f"[+{format_number(extra_xp)} XP - excellent!]"
     elif remaining_hp_pct >= 50:
         star_tier = 2
-        extra_xp = 50 if animated_level >= CHARACTER_MAX_LEVEL else round(xp_required_for_next * 0.05)
+        if animated_level >= CHARACTER_MAX_LEVEL:
+            extra_xp = 50
+        else:
+            extra_xp = round(xp_required_for_next * 0.05)
         bonus_label = f"[+{format_number(extra_xp)} XP - great!]"
     else:
         star_tier = 1
@@ -712,7 +734,10 @@ def battle_win():
     battle_win_stars(star_tier, celebration_mode)
     levelup_notice_frame = battle_win_notice(levelup_notice, levelup_notice_start, notice_width, notice_fade_duration)
     color_notice_frame = battle_win_notice(color_notice, color_notice_start, notice_width, notice_fade_duration)
-    bonus_text = shine(text=bonus_label, offset=time.time(), bold=True, color=(242, 242, 242)) if bonus_label else " "
+    if bonus_label:
+        bonus_text = shine(text=bonus_label, offset=time.time(), bold=True, color=(242, 242, 242))
+    else:
+        bonus_text = ' '
     final_art = reward_number_art(totalxp + extra_xp, background=xp_color)
     raw_number_lines = battle_win_number_lines(earned_xp)
     length = max(visible_len(line) for line in final_art)
@@ -758,16 +783,17 @@ def battle_win():
             if not extra_xp_applied:
                 earned_xp = totalxp + extra_xp
                 battle_add_xp(extra_xp)
-                next_level = str(animated_level + 1) if animated_level < CHARACTER_MAX_LEVEL else "MAX"
-                progress_text = f"{bold}{player_color}XP earned{unbold} {xf}· {title_text} {bold}{player_color}{next_level}:{reset}"
+                progress_text = victory_progress_text()
                 raw_number_lines = battle_win_number_lines(earned_xp)
                 extra_xp_applied = True
             levelup_notice_frame = battle_win_notice(levelup_notice, levelup_notice_start, notice_width, notice_fade_duration)
             color_notice_frame = battle_win_notice(color_notice, color_notice_start, notice_width, notice_fade_duration)
-            bonus_text = shine(text=bonus_label, offset=time.time(), bold=True, color=(242, 242, 242)) if bonus_label else " "
+            if bonus_label:
+                bonus_text = shine(text=bonus_label, offset=time.time(), bold=True, color=(242, 242, 242))
+            else:
+                bonus_text = ' '
             battle_win_draw_number(raw_number_lines, text_row, text_column, length, xp_color, bonus_text, highlight_rows)
-            next_level = str(animated_level + 1) if animated_level < CHARACTER_MAX_LEVEL else "MAX"
-            progress_text = f"{bold}{player_color}XP earned{unbold} {xf}· {title_text} {bold}{player_color}{next_level}:{reset}"
+            progress_text = victory_progress_text()
             bar = battle_win_xp_bar(animated_level, animated_xp, animated_xpneeded,
                                     xp_bar_length, xp_color, xp_dark_color)
             battle_win_title(text, start_row)
@@ -780,19 +806,21 @@ def battle_win():
         battle_add_xp(extra_xp)
         levelup_notice_frame = battle_win_notice(levelup_notice, levelup_notice_start, notice_width, notice_fade_duration)
         color_notice_frame = battle_win_notice(color_notice, color_notice_start, notice_width, notice_fade_duration)
-        bonus_text = shine(text=bonus_label, offset=time.time(), bold=True, color=(242, 242, 242)) if bonus_label else " "
-        next_level = str(animated_level + 1) if animated_level < CHARACTER_MAX_LEVEL else "MAX"
-        progress_text = f"{bold}{player_color}XP earned{unbold} {xf}· {title_text} {bold}{player_color}{next_level}:{reset}"
+        if bonus_label:
+            bonus_text = shine(text=bonus_label, offset=time.time(), bold=True, color=(242, 242, 242))
+        else:
+            bonus_text = ' '
+        progress_text = victory_progress_text()
         raw_number_lines = battle_win_number_lines(earned_xp)
         battle_win_draw_number(raw_number_lines, text_row, text_column, length, xp_color, bonus_text)
-        next_level = str(animated_level + 1) if animated_level < CHARACTER_MAX_LEVEL else "MAX"
-        progress_text = f"{bold}{player_color}XP earned{unbold} {xf}· {title_text} {bold}{player_color}{next_level}:{reset}"
+        progress_text = victory_progress_text()
         bar = battle_win_xp_bar(animated_level, animated_xp, animated_xpneeded,
                                 xp_bar_length, xp_color, xp_dark_color)
         battle_win_title(text, start_row)
         battle_win_progress(text_row, progress_text, bar, xp_bar_length,
                             xp_notification_column, levelup_notice_frame, color_notice_frame)
     # gold next, then the continue prompt
+    totalgold += xp_conversion_gold(converted_xp)
     battle_win_count_gold(totalgold, gold_balance_start, gold_row, celebration_mode)
 
     # fade the notices when needed
@@ -818,354 +846,334 @@ def battle_win():
     player.xp = animated_xp
     player.xpneeded = animated_xpneeded
     player.color = player_color
-    player.money += totalgold
+    run = getattr(game, "expedition", None)
+    if run is not None and run.active:
+        run.reward(totalgold)
+    else:
+        player.money += totalgold
     player.save()
+    game.battle_reward_offer = gear_drop(player.level)
+    game.battle_reward_claimed = False
 
     # keep the title animated while waiting
     # show the rewards
     while True:
         print(f"""
-[{start_row+3};1H#3{xlyellow}                 │{" " * ((24 - len(text)) // 2)}{shine(text=text,offset=time.time(),bold=True,color=(240, 232, 158))}{xlyellow}{" " * ((24 - len(text)) // 2)}│
-[{start_row+4};1H#4{xlyellow}                 │{" " * ((24 - len(text)) // 2)}{shine(text=text,offset=time.time(),bold=True,color=(240, 232, 158))}{xlyellow}{" " * ((24 - len(text)) // 2)}│
+[{start_row+3};1H#3{xlyellow}                 │{" " * ((24 - len(text)) // 2)}{shine(text=text,offset=time.time(),bold=True,color=(240, 232, 158))}{xlyellow}{" " * (24 - len(text) - (24 - len(text)) // 2)}│
+[{start_row+4};1H#4{xlyellow}                 │{" " * ((24 - len(text)) // 2)}{shine(text=text,offset=time.time(),bold=True,color=(240, 232, 158))}{xlyellow}{" " * (24 - len(text) - (24 - len(text)) // 2)}│
 """, flush=True)
         if celebration_mode >= 3 and totalgold > 0:
             battle_win_gold(totalgold, gold_balance_start, gold_row)
         if celebration_mode > 0 and animations_enabled():
-            pressed_key = key(timeout=title_animation_timeout)
+            pressed_key = key(timeout=title_animation_timeout, mouse=getattr(setting, "mouse_controls", False))
             if pressed_key == "TIMEOUT":
                 continue
         else:
-            pressed_key = key()
+            pressed_key = key(mouse=getattr(setting, "mouse_controls", False))
+        if isinstance(pressed_key, dict):
+            if pressed_key.get("event") != "down" or pressed_key.get("button") != "left":
+                continue
+        elif not isinstance(pressed_key, str) or pressed_key == "TIMEOUT":
+            continue
         break
-    game.goto = mainmenu
+    game.goto = battle_rewards
     return
 
 
 def after_attack():
-    # if dead:
-    from Scripts.functions import enemy, game, player, setting
-
+    from Scripts.functions import d, enemy, game, player
     if player.hp <= 0:
         game.goto = battle_lose
-        return
     elif enemy.hp <= 0:
         game.goto = battle_win
-        return
-    battle_show_data()
-    time.sleep(setting.battle_turn_delay)
-    if player.av >= 100 or enemy.av >= 100:
-        # someone can still act
-        turn = whose_turn()
-        if turn == "player":
-            battle_show_data()
-            game.goto = player_turn
-            return
-        elif turn == "enemy":
-            battle_show_data()
-            game.goto = enemy_turn
-            return
     else:
-        game.goto = new_turn
-        return
+        game.goto = enemy_attack if getattr(d, "last_battle_actor", "player") == "player" else player_turn
 
 
 def battle_preparation():
-    from Scripts import functions
+    from Scripts import functions as api
     from Scripts.Screens.main_menu import mainmenu
-    from Scripts.functions import (
-        EnemyData, bind, bold, cls, d, enemy, format_number, game, player, reset, setting,
-        unbold, xa, xb, xc, xf, xlred,
-    )
-
-
+    from Scripts.functions import EnemyData, bind, cls, d, game, player, setting
+    _silence_battle_music()
     d.frombattle = False
     player.load()
-    # Shared assignments live in 
-
-    # test for now, nothing special:
+    api.refresh_player_core_stats()
     player.hp = player.total_hp
+    game.expedition = None
+    new_enemies = []
+    for listed_index in range(7):
+        new_enemies.append(scaled_enemy(listed_index, player.level, EnemyData, setting.battle_difficulty))
+    enemies = new_enemies
     cls()
-    print("Entering battle...")
-
-    # enemy data for testing:
-    
-    #
-    enemies_list = [
-        EnemyData(name="Goblin", hp=7000, attack=1000, defense=10, xp_reward=20, gold_reward=100, speed=110),
-        EnemyData(name="Orc", hp=5000, attack=2, defense=1, xp_reward=50, gold_reward=250, speed=80),
-        EnemyData(name="Troll", hp=8000, attack=3, defense=2, xp_reward=100, gold_reward=500, speed=60),
-        EnemyData(name="Dragon", hp=15000, attack=5, defense=3, xp_reward=200, gold_reward=1000, speed=40),
-        EnemyData(name="Dark Knight", hp=12000, attack=4, defense=4, xp_reward=150, gold_reward=750, speed=50),
-        EnemyData(name="Necromancer", hp=10000, attack=3, defense=2, xp_reward=120, gold_reward=600, speed=70),
-        EnemyData(name="Ancient Dragon", hp=20000, attack=6, defense=5, xp_reward=500, gold_reward=250, speed=30),
-    ]    
-    for enemy_data in enemies_list:
-        apply_difficulty(enemy_data, setting.battle_difficulty)
-
-    # give the player the option to choose an enemy to fight
-    cls()
-    difficulty = ("Easy", "Normal", "Hard", "Extreme")[setting.battle_difficulty]
-    if setting.battle_difficulty == 3:
-        difficulty = f"{unbold}{xlred}{difficulty}{xb}{bold}"
-    print(f"{xb}{bold}=== CHOOSE AN ENEMY ({difficulty}) ==={reset}")
-    for idx, enemy_data in enumerate(enemies_list, start=1):
-        print(f"{xa}[{idx}]{xf} {enemy_data.name} (HP: {format_number(enemy_data.hp)}, ATK: {format_number(enemy_data.attack)}, DEF: {format_number(enemy_data.defense)}, SPD: {format_number(enemy_data.speed)})")
-    print(f"{xc}[{bind.back.upper()}]{xf} Back to main menu")
+    print("\033[0m\033[37m")
+    print("Choose an opponent:")
+    for index, opponent in enumerate(enemies, 1):
+        print(f"{index}. {opponent.name} - HP {round(opponent.hp)}, ATK {round(opponent.attack)}")
+    print(f"[{bind.back.upper()} / Esc] Back   [E] Expedition   [Enter] First opponent")
+    expedition = False
     while True:
-        k = key()
-        if k.lower() in (bind.back, "esc"):
+        pressed = key(mouse=False)
+        if not isinstance(pressed, str):
+            continue
+        pressed = pressed.lower()
+        if pressed in (bind.back.lower(), "esc"):
             game.goto = mainmenu
             return
-        try:
-            choice = int(k)
-            if 1 <= choice <= len(enemies_list):
-                enemy = enemies_list[choice - 1]
-                functions.enemy = enemy
-                break
-        except ValueError:
-            pass
-
-    # and load!
-    enemy.max_hp = enemy.hp
-    # prepare action values
-    player.av = 0
-    enemy.av = 0
-    d.av_difference = player.av - enemy.av
-    av_required = 100
-    d.av_required = av_required
-    # simulate battle
+        if pressed == "e":
+            expedition = not expedition
+            print("Expedition " + ("on" if expedition else "off"))
+            continue
+        if pressed == "enter":
+            selected = 0
+            break
+        if pressed in tuple(str(i) for i in range(1, 8)):
+            selected = int(pressed) - 1
+            break
+    if expedition:
+        game.expedition = Expedition.create(selected)
+        game.expedition.conditions[0] = "Clear skies"
+    api.enemy = enemies[selected]
+    prepare_combat_state()
     game.goto = battle_loop
-    return
-
-
-def record_battle_action(actor):
-    from Scripts.functions import d
-
-    lines = short_action_log(d.latest_action)
-    if not lines:
-        return
-    history = list(getattr(d, "battle_action_history", []))
-    history.append((actor, "  •  ".join(lines)))
-    d.battle_action_history = history[-5:]
 
 
 def battle_show_data():
-    from Scripts.Settings.screen import simple_text
-    from Scripts.functions import (
-        bind, bold, cls, d, enemy, format_number, player, reset, setting, visible_len, x7, x8,
-        xa, xb, xb4, xbb, xbc, xe, xf, xlred,
-    )
-
-
-    cls()
-
-    def hp_bar(current, maximum, width=20):
-        if maximum <= 0:
-            pct = 0.0
-        else:
-            pct = max(0.0, min(1.0, current / maximum))
-        fill = int(width * pct)
-        empty = width - fill
-        return f"{xa}{'█' * fill}{x8}{'░' * empty}{reset}"
-
-    enemy_max_hp = max(getattr(enemy, "max_hp", getattr(enemy, "hp", 1)), 1)
-    player_max_hp = max(getattr(player, "total_hp", getattr(player, "hp", 1)), 1)
-
-    # status indicator of turns
-    # get console width
-    console_width = shutil.get_terminal_size(fallback=(128, 36)).columns//2
-    if player.av >= enemy.av:
-        # your turn
-        turn_indicator = f"{xf}{xbb}{bold}→ Your turn! →"
-        d.temp_player_turn_indicator = turn_indicator
-        fill = f"{xbb} "
-    else:
-        turn_indicator = f"{xf}{xbc}{bold}← Enemy's turn! ←"
-        d.temp_enemy_turn_indicator = turn_indicator
-        fill = f"{xbc} "
-    length = visible_len(turn_indicator)
-    side = max(0, (console_width - length) // 2)
-    extra = max(0, console_width - length - side)
-    turn_text = fill * side + turn_indicator + fill * extra
-    print(f"[1;1H#3{turn_text}")
-    print(f"[2;1H#4{turn_text}")
-    
-    print()
-    print()
-    print(f"{reset}{bold}{xf}  → Battle ←{reset}")
-    print()
-
-    print(f"{bold}{xlred}{enemy.name}{reset}")
-    print(f"  {xb4}⚔️ Enemy 1 of 1{reset}")
-    health_display = setting.battle_health_display
-    enemy_health = []
-    if health_display in ("Bar", "Both number and bar"):
-        enemy_health.append(hp_bar(enemy.hp, enemy_max_hp))
-    if health_display in ("Number", "Both number and bar"):
-        enemy_health.append(f"{xf}{format_number(enemy.hp)}/{format_number(enemy_max_hp)}{reset}")
-    print(f"  {x7}HP{reset}  {'  '.join(enemy_health)}")
-    if setting.battle_details == "Detailed":
-        print(f"  {x7}{simple_text('ATK', 'Damage')}{reset} {xf}{format_number(enemy.attack)}{reset}  |  {x7}{simple_text('DEF', 'Block %')}{reset} {xf}{format_number(enemy.defense)}{reset}  |  {x7}{simple_text('SPD', 'Speed')}{reset} {xf}{format_number(enemy.speed)}{reset}")
-    if setting.battle_details == "Detailed":
-        print(f"  {x7}{simple_text('Action Value', 'Action points')}{reset}  {xb}{format_number(enemy.av)}{reset}  ({xf}{"+" if d.av_difference >= 0 else ""}{format_number(d.av_difference)}{reset})")
-    print(f"  {x7}Reward:{reset} {xa}{format_number(enemy.xp_reward)} XP{reset} and {xe}{format_number(max(0, int(enemy.gold_reward)))} gold coins{reset}")
-    print()
-
-    print(f"{bold}{xa}▸ {player.name}{reset}")
-    player_health = []
-    if setting.player_health_display in ("Bar", "Both number and bar"):
-        player_health.append(hp_bar(player.hp, player_max_hp))
-    if setting.player_health_display in ("Number", "Both number and bar"):
-        player_health.append(f"{xf}{format_number(player.hp)}/{format_number(player_max_hp)}{reset}")
-    print(f"  {x7}HP{reset}  {'  '.join(player_health)}")
-    av_label = simple_text("Action Value", "Action points")
-    if setting.battle_details == "Detailed":
-        print(f"  {x7}{av_label}{reset}  {xb}{format_number(player.av)}{reset}")
-    if setting.battle_details == "Detailed":
-        print(f"  {x7}{simple_text('ATK', 'Damage')}{reset} {xf}{format_number(player.total_dmg)}{reset}  |  {x7}{simple_text('DEF', 'Block %')}{reset} {xf}{format_number(player.total_def)}{reset}  |  {x7}{simple_text('SPD', 'Speed')}{reset} {xf}{format_number(player.speed)}{reset}")
-    if setting.battle_details == "Detailed":
-        print(f"  {x7}Regen{reset} {xf}{format_number(player.regen)}%{reset}  |  {x7}Lifesteal{reset} {xf}{format_number(player.life_steal)}%{reset}  |  {x7}Crit{reset} {xf}{format_number(player.crit_rate)}%{reset}")
-    print()
-
-    print(f"{bold}{xb}⚙️ {simple_text('Keybinds you can use:', 'Battle controls:')}{reset}")
-    print(f"  {xf}{bind.attack.upper()}{reset} {x7}Attack{reset}  •  {xf}{bind.skill.upper()}{reset} {x7}Skill{reset}  •  {xf}{bind.ult.upper()}{reset} {x7}Ultimate{reset}  •  {xf}{bind.heal.upper()}{reset} {x7}Heal{reset}  •  {xf}{bind.forfeit.upper()}{reset} {x7}Forfeit{reset}")
-    if setting.debug_shortcuts:
-        print(f"  {xf}2{reset} {x7}Set HP to 20%{reset}  •  {xf}6{reset} {x7}Set HP to 60%{reset}  •  {xf}0{reset} {x7}Win battle{reset}")
-    print()
-    # if it's your turn or not,
-    if player.av >= enemy.av:
-        turn_indicator = f"{xa} Your turn!{reset}"
-    else:
-        turn_indicator = f"{xlred} Enemy's turn!{reset}"
-    print(f"{bold}{x7}● Last action:{reset}{turn_indicator}")
-    history_length = setting.battle_action_history_length
-    history = getattr(d, "battle_action_history", [])
-    if history_length > 1 and history:
-        print(f"  {x7}Recent actions (last {history_length}):{reset}")
-        for actor, action in history[-history_length:]:
-            summary = re.sub(r"\x1b\[[0-9;]*m", "", action)
-            print(f"  {xf}{actor}: {summary[:95]}{reset}")
-    elif getattr(d, "latest_action", "").strip():
-        lines = (short_action_log(d.latest_action) if setting.battle_short_action_log
-                 else [line.strip() for line in d.latest_action.splitlines() if line.strip()][:4])
-        for line in lines:
-            print(f"  {line[:95]}")
-        if not lines:
-            print(f"  {x7}No action yet.{reset}")
-    else:
-        print(f"  {x7}Still nothing! Maybe try pressing some of the keys above, hmm?{reset}")
+    from Scripts.functions import d, enemy, player
+    _silence_battle_music()
+    print("\033[0m\033[37m", end="")
+    print(f"You: {max(0, round(player.hp))}/{round(player.total_hp)} HP")
+    print(f"{enemy.name}: {max(0, round(enemy.hp))}/{round(enemy.max_hp)} HP")
+    latest = re.sub(r"\x1b\[[0-9;?]*[A-Za-z]", "", getattr(d, "latest_action", ""))
+    if latest:
+        print(latest)
 
 
 def enemy_attack():
-    from Scripts.functions import d, enemy, format_number, game, player, reset, sound, x7, xa, xlred
-
-
-    d.latest_action = ""
-    sound("shield", channel="sfx", pan=0.35)
-    dmgdealt = max(
-        0,
-        round(
-            enemy.attack
-            * (100 - player.total_def)
-            / 100
-            * getattr(player, "damage_taken_multiplier", 1)
-        ),
-    )
-    player.hp -= dmgdealt
-    if dmgdealt > 0:
-        d.latest_action += f"{xlred}⚔  {format_number(dmgdealt)}{xa} DMG RCV{reset}"
-    else:
-        d.latest_action += f"{x7}⚔  Blocked{reset}"
-    
-    # if player hp is above max, set it to max
-    if player.hp >= player.total_hp:
-        player.hp = player.total_hp
-    
-    # add separator to latest action
-    d.latest_action += f"\n{x7}{'─' * 60}{reset}\n"
-    # action value decrease
-    enemy.av -= 100
-    d.av_difference = player.av - enemy.av
-    record_battle_action("Enemy")
+    from Scripts.functions import d, enemy, game, player
+    defense = max(0, min(75, float(getattr(player, "total_def", 0))))
+    damage = enemy.attack * (1 - defense / 100) * getattr(player, "damage_taken_multiplier", 1)
+    if "Iron Skin" in getattr(player, "combat_traits", ()):
+        damage *= .92
+    damage = max(1, round(damage))
+    player.hp = max(0, player.hp - damage)
+    d.latest_action = f"{enemy.name} attacks for {damage} damage."
+    d.last_battle_actor = "enemy"
     battle_show_data()
     game.goto = after_attack
-    return
 
 
 def battle_attack():
-    
-    # add action value to enemy based on his speed
-    from Scripts.functions import (
-        d, enemy, format_number, game, player, reset, rgb, sound, x7, xa, xf, xlred,
-    )
-
-
-    player.av -= 100
-    d.av_difference = player.av - enemy.av
-    
-    # normal hits (enemy.defense is a % reduction to damage, so 5 defense means 5% damage reduction):
-    normal_damage, critical_damage = attack_damage(player, enemy)
-    dmgdealt = normal_damage
-    
-    # if critical (chance triggers: random int 0-100, if it's less than player's crit chance, it's a crit):
-    is_crit = random.random() * 100 < player.crit_rate
-    if is_crit:
-        dmgdealt = critical_damage
-        d.latest_action = f"{rgb(255, 215, 0)}✴  CRIT!{reset} {format_number(dmgdealt)}{xa} DMG{reset}"
+    from Scripts.functions import d, enemy, game, player
+    damage, critical_damage = attack_damage(player, enemy)
+    critical = random.random() * 100 < getattr(player, "crit_rate", 0)
+    if critical:
+        damage = critical_damage
     else:
-        d.latest_action = f"{xf}⚔  {format_number(dmgdealt)}{xa} DMG{reset}"
-    
-    enemy.hp -= dmgdealt
-    sound("sword2", channel="sfx", pan=-0.35)
-    
-    # then, life steal (steal is float = % of damage dealt that is returned to you as HP):
-    if player.life_steal > 0:
-        steal_amount = round(
-            dmgdealt
-            * (player.life_steal / 100)
-            * getattr(player, "healing_received_multiplier", 1)
-        )
-        player.hp = min(player.total_hp, player.hp + steal_amount)
-        d.latest_action += f"\n{xlred}🩸 Life steal: {format_number(steal_amount)} HP stolen!{reset}"
-        
-    # if player hp is above max, set it to max
-    if player.hp >= player.total_hp:
-        player.hp = player.total_hp
-    
-    # add separator to latest action
-    d.latest_action += f"\n{x7}{chr(9472) * 60}{reset}\n"
-    record_battle_action("You")
+        damage = damage
+    if "Keen Edge" in getattr(player, "combat_traits", ()):
+        damage *= 1.08
+    damage = max(1, round(damage))
+    enemy.hp = max(0, enemy.hp - damage)
+    healing = round(damage * max(0, getattr(player, "life_steal", 0)) / 100)
+    if "Mending" in getattr(player, "combat_traits", ()):
+        healing += max(1, round(player.total_hp * .02))
+    player.hp = min(player.total_hp, player.hp + healing)
+    d.latest_action = f"You attack for {damage} damage." + (" Critical hit!" if critical else "")
+    if healing:
+        d.latest_action += f" Recovered {healing} HP."
+    d.last_battle_actor = "player"
     battle_show_data()
     game.goto = after_attack
-    return
-
-
-def battle_skill():
-    from Scripts.functions import d, game, reset, x7
-
-    d.latest_action = f"{x7}Skills are not available yet.{reset}"
-    game.goto = player_turn
-    return
-
-
-def battle_ult():
-    from Scripts.functions import d, game, reset, x7
-
-    d.latest_action = f"{x7}Ultimates are not available yet.{reset}"
-    game.goto = player_turn
-    return
-
-
-def battle_heal():
-    from Scripts.functions import d, game, reset, x7
-
-    d.latest_action = f"{x7}Healing items are not available yet.{reset}"
-    game.goto = player_turn
-    return
 
 
 def battle_loop():
-    from Scripts.functions import game
+    from Scripts.functions import cls, game
 
-    game.goto = new_turn
+    cls()
+    print("\033[0m\033[37mBattle")
+    game.goto = player_turn
     return
+
+
+def prepare_combat_state():
+    from Scripts.functions import armor, d, enemy, head, item, player, refresh_player_core_stats
+    previous_max, previous_hp = player.total_hp, player.hp
+    refresh_player_core_stats()
+    # level-ups grant the new maximum's extra hp; existing damage carries forward.
+    player.hp = min(player.total_hp, previous_hp + max(0, player.total_hp - previous_max))
+    player.combat_traits = equipped_traits(item, armor, head)
+    player.guarding = False
+    player.counterweight_ready = False
+    player.action_critical = False
+    player.last_combat_action = None
+    player.av = enemy.av = 0
+    d.first_turn = True
+    d.latest_action = "Enemy intent: " + intent_text(enemy)
+    d.battle_action_history = []
+
+
+def abandon_expedition():
+    from Scripts.functions import game
+    run = getattr(game, "expedition", None)
+    if run is not None:
+        run.abandon()
+    game.expedition = None
+
+
+def bank_expedition():
+    from Scripts.functions import PROJECT_ROOT, game, player, setting
+    from Scripts.save_backups import backup_transaction
+    run = getattr(game, "expedition", None)
+    if run is None or not run.active:
+        return
+    created = []
+    balance = player.money
+    try:
+        with backup_transaction(PROJECT_ROOT):
+            for drop in run.gear:
+                created.append(store_gear(PROJECT_ROOT, drop, getattr(setting, "backup_count", 3)))
+            player.money += run.gold
+            player.save()
+    except OSError:
+        # a failed bank can be retried without duplicating earlier item writes.
+        player.money = balance
+        for path in created:
+            path.unlink(missing_ok=True)
+        raise
+    run.gold = 0
+    run.gear.clear()
+    run.active = False
+    game.expedition = None
+
+
+def battle_decision(title, lines, options, shop=False):
+    from Scripts.Screens.battle_layout import decision_frame
+    from Scripts.functions import game, player, setting
+    selected = 0
+    message = ""
+    drawn = None
+    while True:
+        if drawn != (selected, message):
+            frame = decision_frame(title, [*lines, message], options, selected, shop=shop)
+            print("\x1b[?2026h" + frame + "\x1b[?2026l", end="", flush=True)
+            drawn = (selected, message)
+        event = key(mouse=getattr(setting, "mouse_controls", False), hover=True)
+        if isinstance(event, dict):
+            if event.get("event") not in ("move", "down"):
+                continue
+            row, col = event.get("y", -1), event.get("x", -1)
+            target = (row - 7) // 5
+            if 74 <= col < 123 and 7 <= row < 7 + 5 * len(options) and 0 <= target < len(options):
+                selected = target
+                if event.get("event") == "down" and event.get("button") == "left":
+                    return selected
+            continue
+        if not isinstance(event, str):
+            continue
+        event = event.lower()
+        if event in ("up", "down"):
+            selected = (selected + (-1 if event == "up" else 1)) % len(options)
+        elif event in ("enter", "space"):
+            return selected
+        elif event.isdigit() and 1 <= int(event) <= len(options):
+            return int(event) - 1
+        elif event == "p" and shop:
+            run = getattr(game, "expedition", None)
+            price = 50 + 8 * player.level
+            if run is not None and run.active and run.gold >= price:
+                run.gold -= price
+                player.healing_potions += 1
+                player.save()
+                message = f"Bought a potion. Carried gold: {run.gold}; potions: {player.healing_potions}."
+            else:
+                message = f"Need {price} carried gold."
+
+
+def battle_rewards():
+    from Scripts.functions import PROJECT_ROOT, enemy, game, player, setting
+    from Scripts.save_backups import backup_transaction
+    run = getattr(game, "expedition", None)
+    in_run = run is not None and run.active
+    offer = getattr(game, "battle_reward_offer", None)
+    if offer is None:
+        offer = game.battle_reward_offer = gear_drop(player.level)
+    if not getattr(game, "battle_reward_claimed", False):
+        category, parts = offer
+        choice = battle_decision("CHOOSE YOUR SPOILS", [
+            "Victory! XP is already secured.",
+            f"Health: {player.hp} / {player.total_hp}",
+            f"Carried gold: {run.gold}" if in_run else "Battle gold has been secured.",
+            "Choose one reward. Gear can be salvaged later for gold and magic dust.",
+            "Magic dust upgrades fragments; gold upgrades equipment.",
+            f"Offered gear: {category}, level {parts[3]}.",
+            f"Base {'ATK' if category == 'Weapons' else 'DEF'}: {parts[4]} (scales with item level).",
+        ], [
+            ("Gold", f"Gain {round(enemy.gold_reward * .5)} extra gold."),
+            ("Rest and supplies", "Restore 30% HP and receive 1 Healing Potion."),
+            (parts[2], TRAIT_DESCRIPTIONS[parts[10] if category == "Weapons" else parts[6]]),
+        ])
+        with backup_transaction(PROJECT_ROOT):
+            if choice == 0:
+                bonus = round(enemy.gold_reward * .5)
+                if in_run:
+                    run.gold += bonus
+                else:
+                    player.money += bonus
+            elif choice == 1:
+                player.hp = min(player.total_hp, player.hp + round(player.total_hp * .30))
+                player.healing_potions += 1
+            elif in_run:
+                run.gear.append(offer)
+            else:
+                store_gear(PROJECT_ROOT, offer, getattr(setting, "backup_count", 3))
+            player.save()
+        game.battle_reward_claimed = True
+    if in_run:
+        game.goto = expedition_camp
+    else:
+        return_from_adventure()
+
+
+def expedition_camp():
+    from Scripts.functions import EnemyData, game, player, setting
+    run = getattr(game, "expedition", None)
+    if run is None or not run.active:
+        return_from_adventure()
+        return
+    if run.complete:
+        bank_expedition()
+        return_from_adventure()
+        return
+    next_stage = run.stage + 1
+    upcoming = scaled_enemy(run.route[next_stage], player.level, EnemyData,
+                            setting.battle_difficulty, next_stage, run.conditions[next_stage])
+    choice = battle_decision("CAMP · LEAVE OR PUSH ON?", [
+        f"Cleared {run.stage + 1} / {run.length} encounters.",
+        f"Health {player.hp} / {player.total_hp}; potions {player.healing_potions}.",
+        f"At risk: {run.gold} gold and {len(run.gear)} pieces of gear.",
+        "Defeat, forfeit or closing the game loses unbanked loot. XP stays.",
+        f"NEXT: Lv{upcoming.level} {upcoming.name} · {upcoming.personality}",
+        f"HP {upcoming.hp} · ATK {upcoming.attack} · DEF {upcoming.defense}%",
+        f"{upcoming.condition}: {CONDITIONS[upcoming.condition]}",
+        "Opening intent: " + intent_text(upcoming),
+        f"[P] Camp shop: Healing Potion for {50 + 8 * player.level} carried gold.",
+    ], [("Continue", "Carry your current HP forward; rewards and danger increase."),
+        ("Cash out", "Secure all carried gold and gear, then return home.")], shop=True)
+    if choice == 1:
+        bank_expedition()
+        return_from_adventure()
+        return
+    if not run.advance():
+        return
+    from Scripts import functions
+    functions.enemy = upcoming
+    prepare_combat_state()
+    game.battle_reward_claimed = False
+    game.goto = battle_loop
+
+
+def return_from_adventure():
+    from Scripts.Screens.main_menu import mainmenu
+    from Scripts.functions import game
+    game.circle_transition_to_mainmenu = True
+    game.goto = mainmenu

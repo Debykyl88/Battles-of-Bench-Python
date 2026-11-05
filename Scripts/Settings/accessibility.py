@@ -24,6 +24,14 @@ SETTINGS = [
         "accepted": ['Off', 'On'],
     },
     {
+        "name": "Confirm with double-tapping",
+        "attr": "double_tap_confirmation",
+        "type": "bool",
+        "default": False,
+        "description": "Double-tap instead of holding to confirm important actions.",
+        "accepted": ['Off', 'On'],
+    },
+    {
         "name": "Flash effects",
         "attr": "flash_effects",
         "disabled": True,
