@@ -106,7 +106,7 @@ def player_name_prompt(title="What's your name?", initial="", required_name=None
             print(f"\033[{row};1H\033#{mode}" + heading_padding + bold + colored_line + reset, end="")
     if required_name:
         instruction = f"{xlorange}Ready to let this save go? Type {xf}{bold}{required_name}{reset}{xlorange} and press {bold}Enter{reset}{xlorange}.{reset}"
-        note = "Changed your mind? Type back or press Escape to get out of here."
+        note = "Changed your mind? Press Escape to cancel."
         input_hint = "Type this save's name"
     else:
         instruction = f"{xlorange}What should we call you? Pick a name with 2–15 characters, then press {bold}Enter{reset}{xlorange}.{reset}"
@@ -150,7 +150,7 @@ def player_name_prompt(title="What's your name?", initial="", required_name=None
         if name is None:
             return None
         name = name.strip()
-        if cancelable and name.lower() == "back":
+        if cancelable and name.lower() == "back" and name != required_name:
             return None
         if 2 <= len(name) <= 15 and (required_name is None or name == required_name):
             return name

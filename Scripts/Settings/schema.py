@@ -7,8 +7,9 @@ from Scripts.Settings.inventory import SETTINGS as INVENTORY_SETTINGS
 from Scripts.Settings.keybinds import SETTINGS as KEYBIND_SETTINGS
 from Scripts.Settings.sound import SETTINGS as SOUND_SETTINGS
 from Scripts.Settings.controls import SETTINGS as CONTROL_SETTINGS
-from Scripts.Settings.save_data import SETTINGS as SAVE_SETTINGS
+from Scripts.Settings.save_data import BACKUP_COUNT, SETTINGS as SAVE_SETTINGS
 from Scripts.Settings.developer import SETTINGS as DEVELOPER_SETTINGS
+from Scripts.Settings.experimental import SETTINGS as EXPERIMENTAL_SETTINGS
 
 
 # keep the same option definitions and saved attributes, grouped by purpose.
@@ -16,19 +17,22 @@ from Scripts.Settings.developer import SETTINGS as DEVELOPER_SETTINGS
 SETTING_TYPE_ORDER = {"slider": 0, "bool": 1, "choice": 2, "keybind": 3, "action": 4}
 
 CATEGORY_NAMES = ["Battles", "Controls", "Look & feel", "Sound & music",
-                  "Accessibility", "Inventory", "Save & data"]
-CATEGORY_ICONS = ["◆", "⌘", "◐", "◇", "∴", "▦", "▣"]
+                  "Accessibility", "Inventory", "Save & data", "Developer", "Experimental"]
+CATEGORY_ICONS = ["◆", "⌘", "◐", "◇", "∴", "▦", "▣", "›", "⚗"]
 CATEGORY_DESCRIPTIONS = [
     "Choose how battles play out, and what you see during them.",
     "Make the keys, mouse and confirmations work your way.",
     "Change animations, text effects, and number formatting.",
-    "Turn it up, turn it down, or enjoy the silence.",
+    "Adjust volumes, menu sounds, and other audio preferences.",
     "Make the game easier to read and use.",
-    "Keep your bag sorted just the way you like it.",
-    "Keep a spare save, or give your settings a fresh start.",
+    "Set gear sorting, comparison, and upgrade preferences.",
+    "Manage backups, recover deleted profiles, and reset preferences.",
+    "Customize command suggestions, help, previews, and sounds in the console.",
+    "Try features that are still in development.",
 ]
 CATEGORY_SOUNDS = ["setting_battles", "setting_keybinds", "settings_graphics",
-                   "settings_music", "setting_accessibility", "switch", "switch"]
+                   "settings_music", "setting_accessibility", "setting_inventory",
+                   "switch", "switch", "switch"]
 
 # screen indices are one-based; search result indices are zero-based.
 BATTLE_CATEGORY = CATEGORY_NAMES.index("Battles") + 1
@@ -39,12 +43,14 @@ SETTINGS_PAGES = [
     sorted(page, key=lambda item: SETTING_TYPE_ORDER[item["type"]])
     for page in (
         BATTLE_SETTINGS,
-        CONTROL_SETTINGS + KEYBIND_SETTINGS + DEVELOPER_SETTINGS,
+        CONTROL_SETTINGS + KEYBIND_SETTINGS,
         APPEARANCE_SETTINGS,
         SOUND_SETTINGS,
         ACCESSIBILITY_SETTINGS,
         INVENTORY_SETTINGS,
         SAVE_SETTINGS,
+        DEVELOPER_SETTINGS,
+        EXPERIMENTAL_SETTINGS,
     )
 ]
 
@@ -57,9 +63,22 @@ SETTINGS_BY_ATTR = {
 if sum(map(len, SETTINGS_PAGES)) != len(SETTINGS_BY_ATTR):
     raise ValueError("Every setting must have a unique 'attr' value.")
 
+SETTINGS_BY_ATTR[BACKUP_COUNT["attr"]] = BACKUP_COUNT
+
 for attr, item in SETTINGS_BY_ATTR.items():
     if "default" not in item:
         raise ValueError(f"Setting {attr!r} is missing a default value.")
+
+# Runtime compatibility for removed settings. These values are not editable or
+# persisted; loading old preferences cannot turn them back into user settings.
+FIXED_SETTINGS = {
+    "menu_background_decoration": True,
+    "dialogue": 10,
+    "spatial": False,
+    "debug_shortcuts": True,
+    "battle_action_history_length": 5,
+    "flipboard_animations": False,
+}
 
 PERSISTENT_DEFAULTS = {
     attr: item["default"]

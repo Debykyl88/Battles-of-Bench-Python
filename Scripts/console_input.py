@@ -18,6 +18,34 @@ import re
 import sys
 import time
 
+_scroll_sensitivity = 10
+_scroll_progress = 0
+
+
+def set_scroll_sensitivity(value):
+    """Set wheel delivery in tenths and discard progress from the old scale."""
+    global _scroll_sensitivity, _scroll_progress
+    sensitivity = max(1, min(10, round(float(value) * 10)))
+    if sensitivity != _scroll_sensitivity:
+        _scroll_sensitivity = sensitivity
+        _scroll_progress = 0
+
+
+def _deliver_event(event):
+    global _scroll_progress
+    if _scroll_sensitivity == 10 or not isinstance(event, dict) or event.get("event") != "wheel":
+        return True
+    delta = event.get("delta", 0)
+    if not delta:
+        return False
+    direction = 1 if delta > 0 else -1
+    if _scroll_progress * direction < 0:
+        _scroll_progress = 0
+    # ANSI reports 120 per tick. Win32 may report fractional wheel ticks.
+    steps, remainder = divmod(abs(_scroll_progress) + abs(delta) * _scroll_sensitivity, 1200)
+    _scroll_progress = direction * remainder
+    return steps > 0
+
 
 _event_queue = collections.deque()
 
@@ -31,6 +59,7 @@ _NEED_MORE = object()
 _IGNORED = object()
 _POSIX_MOUSE_RE = re.compile(rb"^\x1b\[<(\d+);(\d+);(\d+)([Mm])")
 _posix_input_buffer = bytearray()
+_posix_ctrl_h_enabled = False
 _posix_escape_started = None
 _posix_pressed_button = None
 _posix_last_click = None
@@ -384,7 +413,7 @@ def _extract_posix_event(buffer):
         return "enter"
     if first in (8, 127):
         del buffer[0]
-        return "backspace"
+        return "ctrl/h" if first == 8 and _posix_ctrl_h_enabled else "backspace"
     if first == 32:
         del buffer[0]
         return "space"
@@ -742,7 +771,8 @@ if os.name == "nt":
                 event = _event_queue.popleft()
                 if isinstance(event, dict) and (not mouse or (event.get("event") == "move" and not _mouse_hover_enabled)):
                     continue
-                return event
+                if _deliver_event(event):
+                    return event
             if polled and deadline is not None and time.monotonic() >= deadline:
                 return "TIMEOUT"
             milliseconds = INFINITE if deadline is None else max(0, math.ceil((deadline - time.monotonic()) * 1000))
@@ -873,7 +903,8 @@ else:
             event = _event_queue.popleft()
             if isinstance(event, dict) and (not mouse or (event.get("event") == "move" and not _mouse_hover_enabled)):
                 continue
-            return event
+            if _deliver_event(event):
+                return event
         return None
 
     def key(timeout=None, mouse=False, hover=False, shortcuts=False):
@@ -908,7 +939,9 @@ else:
                         continue
                     if isinstance(event, dict) and (not mouse or (event.get("event") == "move" and not _mouse_hover_enabled)):
                         continue
-                    return event
+                    if _deliver_event(event):
+                        return event
+                    continue
 
                 now = time.monotonic()
                 if _posix_input_buffer == b"\x1b":

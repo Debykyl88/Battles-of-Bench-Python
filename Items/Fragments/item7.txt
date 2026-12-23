@@ -1,1 +1,0 @@
-Ring;;Blackstar Ring;;1;;Crit Rate;;4;;Assassin;;0

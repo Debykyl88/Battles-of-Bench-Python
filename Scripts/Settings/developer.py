@@ -1,8 +1,53 @@
-"""Optional developer shortcuts."""
+"""Text console preferences."""
 
-SETTINGS = [{'name': 'Extra shortcuts',
-  'attr': 'debug_shortcuts',
-  'type': 'bool',
-  'default': False,
-  'description': 'Open the data tools, grant XP, and try a few cheats.',
-  'accepted': ['Off', 'On']}]
+SETTINGS = [
+    {
+        "name": "Console autocomplete",
+        "attr": "console_autocomplete",
+        "type": "bool",
+        "default": True,
+        "description": "Don't want to be bothered with command suggestions? Turn this off.",
+        "accepted": ["Off", "On"],
+    },
+    {
+        "name": "Console autocomplete type",
+        "attr": "console_autocomplete_type",
+        "type": "choice",
+        "choices": ["Slashes", "Words"],
+        "default": "Slashes",
+        "description": "What kind of flags do you want to see? Words can make more sense for if you don't know the entire syntax yet.",
+        "accepted": ["Slashes", "Words"],
+    },
+    {
+        "name": "Console result sounds",
+        "attr": "console_feedback_sounds",
+        "type": "bool",
+        "default": True,
+        "description": "Play a sound when a console command succeeds or fails.",
+        "accepted": ["Off", "On"],
+    },
+    {
+        "name": "Console field descriptions",
+        "attr": "console_field_descriptions",
+        "type": "bool",
+        "default": True,
+        "description": "Explain each item field in the console's suggestion list.",
+        "accepted": ["Off", "On"],
+    },
+    {
+        "name": "Wrap console help",
+        "attr": "console_wrap_help",
+        "type": "bool",
+        "default": True,
+        "description": "Wrap long help lines to fit your terminal window.",
+        "accepted": ["Off", "On"],
+    },
+    {
+        "name": "Console edit preview",
+        "attr": "console_edit_preview",
+        "type": "bool",
+        "default": True,
+        "description": "Show current and proposed values before you run a console edit.",
+        "accepted": ["Off", "On"],
+    },
+]

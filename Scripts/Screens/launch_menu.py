@@ -1,4 +1,5 @@
 from Scripts.console_input import key
+from Scripts.Settings.sound import choose_house_music
 from datetime import datetime
 import math
 import random
@@ -72,7 +73,7 @@ def launch_menu():
     from Scripts.functions import (
         _clear_object, animation_rate, animations_enabled, armor, bold, cls, fragment,
         fragment_bracelet, fragment_necklace, fragment_ring, game, head, italic, item, player,
-        profiles, read, reset, rgb, rgback, setting, sound, visible_len, xb, xc, xf, xlorange,
+        profiles, read_text, reset, rgb, rgback, setting, sound, visible_len, xb, xc, xf, xlorange,
         xlred,
     )
 
@@ -96,7 +97,7 @@ def launch_menu():
     selected_profile = profiles.active - 1
     if not from_house:
         sound("stop")
-    upcoming_music = random.choice(["night_3", "night_2", "night_4"])
+    upcoming_music = choose_house_music(getattr(setting, "music_selection", "Automatic"))
     menu_music = {"day": "day1", "dusk": "dusk1", "night": "night_1"}[period]
     if period in ('day', 'dusk'):
         warmup_music = menu_music
@@ -125,7 +126,7 @@ def launch_menu():
             and active_profile["occupied"] and not active_profile["error"]):
         profiles.activate(selected_profile + 1)
         player.load()
-        player.name = read("General/playername", default="Player")
+        player.name = read_text("General/playername", default="Player")
         for equipped in (item, armor, head, fragment, fragment_bracelet,
                          fragment_necklace, fragment_ring):
             _clear_object(equipped)
@@ -831,7 +832,7 @@ def launch_menu():
                         profiles.create(selected_profile + 1, f"Profile {selected_profile + 1}", player._persistent_fields)
                     profiles.activate(selected_profile + 1)
                     player.load()
-                    player.name = read("General/playername", default="Player")
+                    player.name = read_text("General/playername", default="Player")
                     for equipped in (item, armor, head, fragment, fragment_bracelet, fragment_necklace, fragment_ring):
                         _clear_object(equipped)
                     setting.inventory_last_selections.clear()
@@ -844,7 +845,7 @@ def launch_menu():
                     side_dirty = True
                 elif command in ("new", "rename", "delete"):
                     target_slot = selected_profile + 1
-                    if command == "new":
+                    if command == "new" and profile["occupied"]:
                         target_slot = next((index + 1 for index, slot in enumerate(profile_list)
                                             if not slot["occupied"] and not slot["error"]), None)
                         if target_slot is None:
@@ -918,9 +919,7 @@ def launch_menu():
     if action == "exit":
         sound("stop")
         cls()
-        key(mouse=False)
-        game.goto = startup
-        return
+        raise SystemExit(0)
     if button_scale == 2:
 
         for row in range(play_row, play_row + 6):

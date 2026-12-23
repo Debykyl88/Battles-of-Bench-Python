@@ -1,13 +1,13 @@
+from Scripts.Classes import warrior
 from Scripts.functions import CHARACTER_MAX_LEVEL
 from Scripts.battle import apply_difficulty
 from Scripts.battle import attack_damage
 from Scripts.console_input import key
 import math
 import random
-import re
 from Scripts.encounters import (
-    CONDITIONS, PERSONALITIES, TRAIT_DESCRIPTIONS, Expedition, action_cost,
-    equipped_traits, focus_key, gear_drop, guard_key, healing_factor, intent_text,
+    PERSONALITIES, TRAIT_DESCRIPTIONS, Expedition, action_cost,
+    equipped_traits, focus_key, gear_drop, guard_key, healing_factor,
     player_action, resolve_enemy_action, scaled_enemy, store_gear,
 )
 from Scripts.battle import short_action_log
@@ -85,35 +85,133 @@ def battle():
 
 
 def player_turn():
-    from Scripts.functions import bind, game
-    battle_show_data()
-    print(f"[{bind.attack.upper()}] Attack")
-    while True:
-        pressed = key(mouse=False)
-        if isinstance(pressed, str) and pressed.lower() == bind.attack.lower():
-            game.goto = battle_attack
-            return
+    from Scripts.Screens.battle_layout import command_target
+    from Scripts.functions import bind, game, player, setting
 
-
-def battle_lose():
-    from Scripts.Screens.main_menu import mainmenu
-    from Scripts.functions import bold, cls, enemy, game, reset, setting, x8, xb, xf
-
-
-    abandon_expedition()
-    cls()
-    print(f"{xb}{bold}=== YOU LOSE ==={reset}")
-    print(f"{xf}You have been defeated by the {enemy.name}.")
-    print(f"{x8}Press any key or click to return to the main menu.{reset}")
+    if not hasattr(player, "warrior_state"):
+        player.warrior_state = warrior.WarriorState()
+    keys = duel_keys(bind)
+    battle_show_data(player_turn=True)
     while True:
         pressed = key(mouse=getattr(setting, "mouse_controls", False))
         if isinstance(pressed, dict):
-            if pressed.get("event") == "down" and pressed.get("button") == "left":
+            index = command_target(pressed) if _left_click(pressed) else None
+            move = tuple(keys)[index] if index is not None else None
+        else:
+            move = next((name for name, binding in keys.items() if binding == str(pressed).lower()), None)
+        if move == "forfeit":
+            if confirm_withdrawal():
+                from Scripts.functions import record_lifetime
+                record_lifetime(player, battles_withdrawn=1)
+                player.save()
+                abandon_expedition()
+                return_from_adventure()
+                return
+            battle_show_data(True)
+        elif move == "heal":
+            if drink_potion():
+                return
+        elif move and player.warrior_state.available(move):
+            if move == "empower":
+                player.warrior_state.armed = not player.warrior_state.armed
+                battle_show_data(True)
+            else:
+                game.goto = battle_attack if move == "attack" else lambda: battle_attack(move)
+                return
+
+
+def duel_keys(bind):
+    return dict(warrior.bindings(bind), heal=getattr(bind, "heal", "h").lower(), forfeit=getattr(bind, "forfeit", "f").lower())
+
+
+def confirm_withdrawal():
+    from Scripts.functions import game, bind, setting
+    from Scripts.Screens.battle_layout import _panel, _text, GOLD, WHITE
+    run = getattr(game, "expedition", None)
+    risk = f"Lose {run.gold} carried gold and {len(run.gear)} unbanked gear." if run else "Leave this battle without rewards."
+    selected = False
+    while True:
+        box = [_text(row, 30, "", 68) for row in range(12, 22)]
+        box.extend((_panel(12,21,(30,97)), _text(14,34,"Withdraw from battle?",58,GOLD),
+                    _text(16,34,risk,58), _text(17,34,"No XP this encounter. Earlier XP stays.",58),
+                    _text(19,34,("  " if selected else "› ") + "Keep fighting",24,WHITE if selected else GOLD),
+                    _text(19,65,("› " if selected else "  ") + "Withdraw",25,GOLD if selected else WHITE)))
+        _draw_battle_frame("".join(box))
+        event = key(mouse=getattr(setting, "mouse_controls", False))
+        if isinstance(event, dict):
+            if _left_click(event) and event.get("y")==18:
+                if 33 <= event["x"] < 57: return False
+                if 64 <= event["x"] < 89: return True
+        elif event in ("esc", bind.back, bind.deny):
+            return False
+        elif event in ("left","right","tab"):
+            selected = not selected
+        elif event in ("enter",bind.confirm):
+            return selected
+
+
+def drink_potion():
+    from Scripts.functions import player, enemy, game, HEALING_POTION_HEAL_PERCENT
+    if not player.healing_potions or player.hp >= player.total_hp:
+        battle_show_data(True, notice="Pouch empty" if not player.healing_potions else "Health full")
+        return False
+    free = player.duel_turn >= player.next_free_drink
+    percent = HEALING_POTION_HEAL_PERCENT
+    if "Second Wind" in player.combat_traits and player.hp * 2 < player.total_hp:
+        percent += 8
+    amount = min(player.total_hp-player.hp, round(player.total_hp*percent/100*healing_factor(enemy)*player.healing_received_multiplier))
+    animate("heal", (1,2))
+    player.healing_potions -= 1
+    player.hp += amount
+    player.next_free_drink = player.duel_turn + 2
+    if not free:
+        player.potion_slow = 2
+    player.save()
+    _record_battle_action("player", f"Drank a potion. Recovered {amount} HP.")
+    animate("heal", (3,4), f"+{amount} HP")
+    if free:
+        battle_show_data(True)
+    else:
+        game.goto = battle_loop
+    return not free
+
+
+def battle_lose():
+    from Scripts.functions import enemy, game, player, record_lifetime, setting
+    from Scripts.Screens.battle_layout import _text, _panel, ROSE, GOLD
+    from Scripts.Screens.duel_art import arena
+    earned = round(enemy.xp_reward * .5 * (1 - enemy.hp / enemy.max_hp))
+    starting = player.level
+    if starting == CHARACTER_MAX_LEVEL:
+        player.money += xp_conversion_gold(earned)
+    else:
+        player.xp += earned
+        while player.level < CHARACTER_MAX_LEVEL and player.xp >= player.xpneeded:
+            player.xp -= player.xpneeded
+            player.level += 1
+            if player.level < CHARACTER_MAX_LEVEL:
+                player.xpneeded = round(player.xpneeded + 15 + player.level / 4)
+            else:
+                player.money += xp_conversion_gold(player.xp)
+                player.xp = 0
+    run = getattr(game, "expedition", None)
+    lost = f"Lost {run.gold} carried gold and {len(run.gear)} gear." if run else ""
+    record_lifetime(player, battles_lost=1, battle_xp_earned=earned)
+    player.save()
+    abandon_expedition()
+    bar = battle_win_xp_bar(player.level,player.xp,player.xpneeded,42,"\x1b[48;2;177;135;141m","\x1b[48;2;62;58;70m")
+    _draw_battle_frame("".join(("\x1b[2J",_panel(3,8,(30,96)),_text(5,54,"D E F E A T",25,ROSE),
+        arena(player, enemy,"defeat"),_text(26,42,f"{enemy.name} won the duel.   +{earned} XP",70,GOLD),
+        _text(28,42,bar,46),_text(29,42,f"Lv {player.level}   {player.xp}/{player.xpneeded} XP   " + ("Level up!" if player.level>starting else ""),55),
+        _text(31,42,lost,65),_text(34,42,"Press a key or click to return home",55))))
+    while True:
+        event = key(mouse=getattr(setting, "mouse_controls", False))
+        if isinstance(event, dict):
+            if _left_click(event):
                 break
-        elif isinstance(pressed, str) and pressed != "TIMEOUT":
+        elif isinstance(event, str) and event != "TIMEOUT":
             break
-    game.goto = mainmenu
-    return
+    return_from_adventure()
 
 
 def battle_win_title(text, start_row):
@@ -436,7 +534,7 @@ def battle_win():
     from Scripts.Screens.main_menu import mainmenu
     from Scripts.Screens.progression import reward_number_art
     from Scripts.functions import (
-        animations_enabled, bold, cls, enemy, format_number, game, move, pad_visible, player,
+        animations_enabled, bold, cls, enemy, format_number, game, move, pad_visible, player, record_lifetime,
         reset, rgb, screen_wipe, setting, shine, sound, unbold, visible_len, x2, x3, x4, x5,
         x7, x8, x9, xa, xb, xc, xd, xe, xf, xlorange, xlred, xlyellow,
     )
@@ -848,9 +946,11 @@ def battle_win():
     player.color = player_color
     run = getattr(game, "expedition", None)
     if run is not None and run.active:
-        run.reward(totalgold)
+        if run.reward(totalgold):
+            record_lifetime(player, battles_won=1, battle_xp_earned=earned_xp)
     else:
         player.money += totalgold
+        record_lifetime(player, battles_won=1, battle_xp_earned=earned_xp, battle_gold_earned=totalgold)
     player.save()
     game.battle_reward_offer = gear_drop(player.level)
     game.battle_reward_claimed = False
@@ -882,37 +982,64 @@ def battle_win():
 
 def after_attack():
     from Scripts.functions import d, enemy, game, player
+    from Scripts.functions import setting
+
     if player.hp <= 0:
         game.goto = battle_lose
     elif enemy.hp <= 0:
         game.goto = battle_win
     else:
-        game.goto = enemy_attack if getattr(d, "last_battle_actor", "player") == "player" else player_turn
+        game.goto = battle_loop
+
+
+def _draw_battle_frame(frame):
+    print("\x1b[?2026h" + frame + "\x1b[?2026l", end="", flush=True)
+
+
+def _left_click(event):
+    return event.get("event") == "down" and event.get("button") == "left"
 
 
 def battle_preparation():
     from Scripts import functions as api
+    from Scripts.Screens.battle_layout import MODE_ROW, OPPONENT_ROW, preparation_frame, sidebar_target
     from Scripts.Screens.main_menu import mainmenu
-    from Scripts.functions import EnemyData, bind, cls, d, game, player, setting
+    from Scripts.functions import EnemyData, bind, d, game, player, setting
+
     _silence_battle_music()
     d.frombattle = False
     player.load()
     api.refresh_player_core_stats()
     player.hp = player.total_hp
     game.expedition = None
-    new_enemies = []
-    for listed_index in range(7):
-        new_enemies.append(scaled_enemy(listed_index, player.level, EnemyData, setting.battle_difficulty))
-    enemies = new_enemies
-    cls()
-    print("\033[0m\033[37m")
-    print("Choose an opponent:")
-    for index, opponent in enumerate(enemies, 1):
-        print(f"{index}. {opponent.name} - HP {round(opponent.hp)}, ATK {round(opponent.attack)}")
-    print(f"[{bind.back.upper()} / Esc] Back   [E] Expedition   [Enter] First opponent")
+    enemies = [
+        scaled_enemy(index, player.level, EnemyData, setting.battle_difficulty)
+        for index in range(7)
+    ]
     expedition = False
+    selected = 0
+    drawn = None
     while True:
-        pressed = key(mouse=False)
+        if drawn != (selected, expedition):
+            frame = preparation_frame(player, enemies, enemies[selected].difficulty, bind.back,
+                                      selected=selected, expedition=expedition)
+            _draw_battle_frame(frame)
+            drawn = (selected, expedition)
+        pressed = key(mouse=getattr(setting, "mouse_controls", False), hover=True)
+        if isinstance(pressed, dict):
+            clicked = _left_click(pressed)
+            if clicked and sidebar_target(pressed, 29, 1, step=1) == 0:
+                game.goto = mainmenu
+                return
+            if clicked and sidebar_target(pressed, MODE_ROW, 1, step=1) == 0:
+                expedition = not expedition
+            elif clicked or pressed.get("event") == "move":
+                target = sidebar_target(pressed, OPPONENT_ROW, len(enemies))
+                if target is not None:
+                    selected = target
+                    if clicked:
+                        break
+            continue
         if not isinstance(pressed, str):
             continue
         pressed = pressed.lower()
@@ -921,12 +1048,11 @@ def battle_preparation():
             return
         if pressed == "e":
             expedition = not expedition
-            print("Expedition " + ("on" if expedition else "off"))
-            continue
-        if pressed == "enter":
-            selected = 0
+        elif pressed in ("up", "down"):
+            selected = (selected + (-1 if pressed == "up" else 1)) % len(enemies)
+        elif pressed == "enter":
             break
-        if pressed in tuple(str(i) for i in range(1, 8)):
+        elif len(pressed) == 1 and "1" <= pressed <= str(len(enemies)):
             selected = int(pressed) - 1
             break
     if expedition:
@@ -934,69 +1060,138 @@ def battle_preparation():
         game.expedition.conditions[0] = "Clear skies"
     api.enemy = enemies[selected]
     prepare_combat_state()
+    encounter_arrival()
     game.goto = battle_loop
 
 
-def battle_show_data():
-    from Scripts.functions import d, enemy, player
+def encounter_arrival():
+    from Scripts.functions import enemy, game, animations_enabled, animation_rate, setting
+    from Scripts.Screens.battle_layout import _text, BORDER, GOLD
+    run = getattr(game, "expedition", None)
+    label = f"Stage {run.stage+1}/{run.length}" if run else "Single battle"
+    if animations_enabled() and setting.effective_setting("menu_transitions"):
+        for width in (6, 14, 26):
+            _draw_battle_frame("\x1b[2J" + _text(16, 63-width, "─"*(width*2),width*2,BORDER)
+                               + _text(18,43,f"{label}   ·   {enemy.name}",48,GOLD)
+                               + _text(20,63-width,"─"*(width*2),width*2,BORDER))
+            time.sleep(.095/max(.1,animation_rate()))
+
+
+def battle_show_data(player_turn=False, move="", phase=0, notice=""):
+    from Scripts.Screens.battle_layout import combat_frame
+    from Scripts.functions import bind, d, enemy, game, player, setting
+
     _silence_battle_music()
-    print("\033[0m\033[37m", end="")
-    print(f"You: {max(0, round(player.hp))}/{round(player.total_hp)} HP")
-    print(f"{enemy.name}: {max(0, round(enemy.hp))}/{round(enemy.max_hp)} HP")
-    latest = re.sub(r"\x1b\[[0-9;?]*[A-Za-z]", "", getattr(d, "latest_action", ""))
-    if latest:
-        print(latest)
+    _draw_battle_frame(combat_frame(
+        player, enemy, setting, bind.attack, player_turn,
+        getattr(d, "battle_action_history", ()), getattr(game, "expedition", None), duel_keys(bind), move, phase, notice,
+    ))
+
+
+def animate(move, phases, notice=""):
+    from Scripts.functions import setting, animations_enabled, animation_rate
+    if not animations_enabled():
+        if 3 in phases:
+            battle_show_data(move != "enemy", move, 3, notice)
+        return
+    for phase in phases:
+        battle_show_data(move != "enemy", move, phase, notice)
+        duration = getattr(setting, "battle_turn_delay", 0) * (.34 if phase == 3 else .22) / max(.1, animation_rate()) if getattr(setting, "battle_turn_delay", 0) else 0
+        deadline = time.monotonic() + duration
+        while time.monotonic() < deadline:
+            if key(timeout=max(.001, deadline-time.monotonic()), mouse=setting.mouse_controls) == "TIMEOUT":
+                break
+
+
+def _record_battle_action(actor, detail):
+    from Scripts.functions import d
+
+    d.battle_action_history = [*getattr(d, "battle_action_history", ()), (actor, detail)][-5:]
 
 
 def enemy_attack():
     from Scripts.functions import d, enemy, game, player
+    animate("enemy",(1,2))
     defense = max(0, min(75, float(getattr(player, "total_def", 0))))
     damage = enemy.attack * (1 - defense / 100) * getattr(player, "damage_taken_multiplier", 1)
     if "Iron Skin" in getattr(player, "combat_traits", ()):
         damage *= .92
     damage = max(1, round(damage))
-    player.hp = max(0, player.hp - damage)
+    state = getattr(player, "warrior_state", None)
+    prevented = counter = 0
+    if state is not None:
+        state.gained_from_hit = False
+        prevented, riposte = state.absorb(damage, warrior.mastery(player))
+        damage -= prevented
+        if player.hp > damage and riposte:
+            counter = max(1, round(attack_damage(player, enemy)[0] * riposte / 100))
+
+    damage = min(player.hp, damage)
+    player.hp -= damage
     d.latest_action = f"{enemy.name} attacks for {damage} damage."
     d.last_battle_actor = "enemy"
-    battle_show_data()
+    _record_battle_action("enemy", f"Dealt {damage} damage.")
+    animate("enemy",(3,4),f"−{damage} HP" + (f" · Brace blocked {prevented}" if prevented else ""))
+    if counter:
+        animate("riposte",(1,2))
+        counter = min(enemy.hp, counter)
+        enemy.hp -= counter
+        animate("riposte",(3,4),f"−{counter} HP")
+    if prevented or counter:
+        _record_battle_action("player", f"Brace blocked {prevented} damage." + (f" Riposte dealt {counter}." if counter else ""))
     game.goto = after_attack
 
 
-def battle_attack():
+def battle_attack(move="attack"):
     from Scripts.functions import d, enemy, game, player
-    damage, critical_damage = attack_damage(player, enemy)
+    state = getattr(player, "warrior_state", None)
+    if state is None:
+        state = player.warrior_state = warrior.WarriorState()
+    if not state.available(move):
+        game.goto = player_turn
+        return
+    animate(move,(1,2))
+    boost = state.spend(move, warrior.mastery(player))
+    defense = enemy.defense / 2 if move == "skill" else enemy.defense
+    base = max(0, int(player.total_dmg * (100 - defense) / 100))
+    damage = base * warrior.power(player, move) / 100 * (1 + boost / 100)
     critical = random.random() * 100 < getattr(player, "crit_rate", 0)
     if critical:
-        damage = critical_damage
-    else:
-        damage = damage
-    if "Keen Edge" in getattr(player, "combat_traits", ()):
+        damage *= 1 + getattr(player, "crit_damage", 0) / 100
+    if move == "attack" and "Keen Edge" in getattr(player, "combat_traits", ()):
         damage *= 1.08
     damage = max(1, round(damage))
-    enemy.hp = max(0, enemy.hp - damage)
+    actual_damage = min(enemy.hp, damage)
+    enemy.hp -= actual_damage
     healing = round(damage * max(0, getattr(player, "life_steal", 0)) / 100)
-    if "Mending" in getattr(player, "combat_traits", ()):
+    if move == "attack" and "Mending" in getattr(player, "combat_traits", ()):
         healing += max(1, round(player.total_hp * .02))
-    player.hp = min(player.total_hp, player.hp + healing)
-    d.latest_action = f"You attack for {damage} damage." + (" Critical hit!" if critical else "")
+    healing = round(healing * healing_factor(enemy) * getattr(player, "healing_received_multiplier", 1))
+    healing = min(player.total_hp-player.hp, healing)
+    player.hp += healing
+    d.latest_action = f"{warrior.NAMES[move]} dealt {actual_damage} damage." + (" Critical hit!" if critical else "")
     if healing:
         d.latest_action += f" Recovered {healing} HP."
     d.last_battle_actor = "player"
-    battle_show_data()
+    _record_battle_action("player", d.latest_action.replace("You attack for ", "Dealt ", 1))
+    animate(move,(3,4),f"−{actual_damage} HP" + (" · Critical!" if critical else ""))
     game.goto = after_attack
 
 
 def battle_loop():
-    from Scripts.functions import cls, game
+    from Scripts.functions import game, player, enemy
+    from Scripts.battle import initiative
+    hero, player.av, enemy.av = initiative(player.av, enemy.av, player.speed, enemy.speed, player.potion_slow)
+    if hero:
+        player.duel_turn += 1
+        player.potion_slow = max(0, player.potion_slow-1)
+    game.goto = player_turn if hero else enemy_attack
 
-    cls()
-    print("\033[0m\033[37mBattle")
-    game.goto = player_turn
-    return
 
-
-def prepare_combat_state():
+def prepare_combat_state(carry=False):
     from Scripts.functions import armor, d, enemy, head, item, player, refresh_player_core_stats
+    old = getattr(player, "warrior_state", None) if carry else None
+    player.warrior_state = warrior.WarriorState(old.resolve, old.ultimate) if old else warrior.WarriorState()
     previous_max, previous_hp = player.total_hp, player.hp
     refresh_player_core_stats()
     # level-ups grant the new maximum's extra hp; existing damage carries forward.
@@ -1006,9 +1201,11 @@ def prepare_combat_state():
     player.counterweight_ready = False
     player.action_critical = False
     player.last_combat_action = None
+    player.duel_turn = player.potion_slow = 0
+    player.next_free_drink = 1
     player.av = enemy.av = 0
     d.first_turn = True
-    d.latest_action = "Enemy intent: " + intent_text(enemy)
+    d.latest_action = ""
     d.battle_action_history = []
 
 
@@ -1021,22 +1218,24 @@ def abandon_expedition():
 
 
 def bank_expedition():
-    from Scripts.functions import PROJECT_ROOT, game, player, setting
+    from Scripts.functions import PROJECT_ROOT, game, player, record_lifetime, setting
     from Scripts.save_backups import backup_transaction
     run = getattr(game, "expedition", None)
     if run is None or not run.active:
         return
     created = []
-    balance = player.money
+    previous_player = vars(player).copy()
     try:
         with backup_transaction(PROJECT_ROOT):
             for drop in run.gear:
                 created.append(store_gear(PROJECT_ROOT, drop, getattr(setting, "backup_count", 3)))
             player.money += run.gold
+            record_lifetime(player, battle_gold_earned=run.gold)
             player.save()
     except OSError:
         # a failed bank can be retried without duplicating earlier item writes.
-        player.money = balance
+        vars(player).clear()
+        vars(player).update(previous_player)
         for path in created:
             path.unlink(missing_ok=True)
         raise
@@ -1047,27 +1246,29 @@ def bank_expedition():
 
 
 def battle_decision(title, lines, options, shop=False):
-    from Scripts.Screens.battle_layout import decision_frame
+    from Scripts.Screens.battle_layout import DECISION_ROW, SHOP_ROW, decision_frame, sidebar_target
     from Scripts.functions import game, player, setting
+
     selected = 0
     message = ""
     drawn = None
     while True:
         if drawn != (selected, message):
-            frame = decision_frame(title, [*lines, message], options, selected, shop=shop)
-            print("\x1b[?2026h" + frame + "\x1b[?2026l", end="", flush=True)
+            _draw_battle_frame(decision_frame(title, lines, options, selected, shop=shop, message=message))
             drawn = (selected, message)
         event = key(mouse=getattr(setting, "mouse_controls", False), hover=True)
         if isinstance(event, dict):
-            if event.get("event") not in ("move", "down"):
+            clicked = _left_click(event)
+            if clicked and shop and sidebar_target(event, SHOP_ROW, 1, step=1) == 0:
+                event = "p"
+            else:
+                if clicked or event.get("event") == "move":
+                    target = sidebar_target(event, DECISION_ROW, len(options))
+                    if target is not None:
+                        selected = target
+                        if clicked:
+                            return selected
                 continue
-            row, col = event.get("y", -1), event.get("x", -1)
-            target = (row - 7) // 5
-            if 74 <= col < 123 and 7 <= row < 7 + 5 * len(options) and 0 <= target < len(options):
-                selected = target
-                if event.get("event") == "down" and event.get("button") == "left":
-                    return selected
-            continue
         if not isinstance(event, str):
             continue
         event = event.lower()
@@ -1075,7 +1276,7 @@ def battle_decision(title, lines, options, shop=False):
             selected = (selected + (-1 if event == "up" else 1)) % len(options)
         elif event in ("enter", "space"):
             return selected
-        elif event.isdigit() and 1 <= int(event) <= len(options):
+        elif len(event) == 1 and "1" <= event <= str(len(options)):
             return int(event) - 1
         elif event == "p" and shop:
             run = getattr(game, "expedition", None)
@@ -1084,13 +1285,15 @@ def battle_decision(title, lines, options, shop=False):
                 run.gold -= price
                 player.healing_potions += 1
                 player.save()
-                message = f"Bought a potion. Carried gold: {run.gold}; potions: {player.healing_potions}."
+                lines = [f"At risk: {run.gold} gold and {len(run.gear)} pieces of gear." if line.startswith("At risk:") else f"Health {player.hp} / {player.total_hp}; potions {player.healing_potions}." if line.startswith("Health ") else line for line in lines]
+                message = f"Bought a potion. Carried gold: {run.gold}. Potions: {player.healing_potions}."
             else:
                 message = f"Need {price} carried gold."
 
 
 def battle_rewards():
     from Scripts.functions import PROJECT_ROOT, enemy, game, player, setting
+    from Scripts.functions import record_lifetime
     from Scripts.save_backups import backup_transaction
     run = getattr(game, "expedition", None)
     in_run = run is not None and run.active
@@ -1112,21 +1315,36 @@ def battle_rewards():
             ("Rest and supplies", "Restore 30% HP and receive 1 Healing Potion."),
             (parts[2], TRAIT_DESCRIPTIONS[parts[10] if category == "Weapons" else parts[6]]),
         ])
-        with backup_transaction(PROJECT_ROOT):
-            if choice == 0:
-                bonus = round(enemy.gold_reward * .5)
-                if in_run:
-                    run.gold += bonus
+        previous_player = vars(player).copy()
+        previous_gold = run.gold if in_run else None
+        previous_gear = list(run.gear) if in_run else None
+        created_path = None
+        try:
+            with backup_transaction(PROJECT_ROOT):
+                if choice == 0:
+                    bonus = round(enemy.gold_reward * .5)
+                    if in_run:
+                        run.gold += bonus
+                    else:
+                        player.money += bonus
+                        record_lifetime(player, battle_gold_earned=bonus)
+                elif choice == 1:
+                    player.hp = min(player.total_hp, player.hp + round(player.total_hp * .30))
+                    player.healing_potions += 1
+                elif in_run:
+                    run.gear.append(offer)
                 else:
-                    player.money += bonus
-            elif choice == 1:
-                player.hp = min(player.total_hp, player.hp + round(player.total_hp * .30))
-                player.healing_potions += 1
-            elif in_run:
-                run.gear.append(offer)
-            else:
-                store_gear(PROJECT_ROOT, offer, getattr(setting, "backup_count", 3))
-            player.save()
+                    created_path = store_gear(PROJECT_ROOT, offer, getattr(setting, "backup_count", 3))
+                player.save()
+        except Exception:
+            vars(player).clear()
+            vars(player).update(previous_player)
+            if in_run:
+                run.gold = previous_gold
+                run.gear[:] = previous_gear
+            if created_path is not None:
+                created_path.unlink(missing_ok=True)
+            raise
         game.battle_reward_claimed = True
     if in_run:
         game.goto = expedition_camp
@@ -1154,9 +1372,8 @@ def expedition_camp():
         "Defeat, forfeit or closing the game loses unbanked loot. XP stays.",
         f"NEXT: Lv{upcoming.level} {upcoming.name} · {upcoming.personality}",
         f"HP {upcoming.hp} · ATK {upcoming.attack} · DEF {upcoming.defense}%",
-        f"{upcoming.condition}: {CONDITIONS[upcoming.condition]}",
-        "Opening intent: " + intent_text(upcoming),
-        f"[P] Camp shop: Healing Potion for {50 + 8 * player.level} carried gold.",
+        f"Encounter condition: {upcoming.condition}",
+        f"Camp shop: Healing Potion for {50 + 8 * player.level} carried gold.",
     ], [("Continue", "Carry your current HP forward; rewards and danger increase."),
         ("Cash out", "Secure all carried gold and gear, then return home.")], shop=True)
     if choice == 1:
@@ -1167,8 +1384,9 @@ def expedition_camp():
         return
     from Scripts import functions
     functions.enemy = upcoming
-    prepare_combat_state()
+    prepare_combat_state(carry=True)
     game.battle_reward_claimed = False
+    encounter_arrival()
     game.goto = battle_loop
 
 

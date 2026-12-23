@@ -1,26 +1,27 @@
 """Save recovery preferences."""
 
-SETTINGS = [{'name': 'Backup count',
-  'attr': 'backup_count',
-  'type': 'slider',
-  'display': 'number',
-  'min': 0,
-  'max': 10,
-  'step': 1,
-  'default': 3,
-  'description': 'Battles of Bench backs up your most important data automatically. How many recent automatic backups do you want to keep?',
-  'suffix': '',
-  'accepted': '0-10'}]
+BACKUP_COUNT = {
+    "name": "Automatic backups to keep",
+    "attr": "backup_count",
+    "type": "slider",
+    "display": "number",
+    "min": 0,
+    "max": 25,
+    "step": 1,
+    "default": 3,
+    "description": "How many automatic backups do you want to keep? KEEP IN MIND: reducing this number WILL delete any older backups beyond the new limit!",
+    "suffix": "",
+    "accepted": "0-25",
+}
 
-
-SETTINGS += [
+SETTINGS = [
     {
-        "name": "Back up now",
-        "attr": "manual_backup",
+        "name": "Backups",
+        "attr": "browse_backups",
         "type": "action",
         "default": "",
         "persistent": False,
-        "description": "If you don't trust autosave, create a manual backup here. This will NEVER get deleted automatically.",
+        "description": "Create, restore, and delete backups, recover deleted profiles, and set automatic backup retention.",
         "accepted": ["Enter", "Click"],
     },
     {
@@ -29,28 +30,7 @@ SETTINGS += [
         "type": "action",
         "default": "",
         "persistent": False,
-        "description": "Like to live life dangerously? Select this to trash every change you ever made to your settings.",
+        "description": "Restore default preferences and key bindings.",
         "accepted": ["Enter", "Click"],
     },
 ]
-
-
-SETTINGS.append({
-    "name": "Console autocomplete",
-    "attr": "console_autocomplete",
-    "type": "bool",
-    "default": True,
-    "description": "Show command suggestions and enable Tab completion in the text console.",
-    "accepted": ["Off", "On"],
-})
-
-
-SETTINGS.append({
-    "name": "Console autocomplete type",
-    "attr": "console_autocomplete_type",
-    "type": "choice",
-    "choices": ["Slashes", "Words"],
-    "default": "Slashes",
-    "description": "Suggest short slash flags or full words in the text console.",
-    "accepted": ["Slashes", "Words"],
-})

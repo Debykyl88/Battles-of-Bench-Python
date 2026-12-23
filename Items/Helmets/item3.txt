@@ -1,1 +1,0 @@
-helmet;;0b;;Average Helmet;;20;;12.0;;None;;Mending;;0;;0.035

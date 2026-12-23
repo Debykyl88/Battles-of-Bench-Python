@@ -14,7 +14,8 @@ def house():
     from Scripts.Settings.screen import settings
     from Scripts.Screens.launch_menu import launch_menu
     from Scripts.functions import (
-        animations_enabled, bind, cls, game, getx, player,
+        CHARACTER_MAX_LEVEL, animations_enabled, bind, cls, convert_excess_xp,
+        format_number, game, getx, player,
         rgb, setting, sound, xlyellow,
     )
 
@@ -37,7 +38,7 @@ def house():
         {"name": "Switch profile", "text": random.choice(["Choose a save or start a new adventure.", "Select a different profile to play.", "Change your current profile.", "Bored of your save? Switch it up!"]), "key": "p", "screen": launch_menu, "color": rgb(122, 195, 230)},
     ]
 
-    if player.level >= 100:
+    if player.level >= CHARACTER_MAX_LEVEL:
         buttons[3]["name"] = "Convert excess XP"
         buttons[3]["text"] = random.choice(["Convert your extra XP into gold.", "Turn your excess XP into coins.", "Trade your extra XP for gold.", "Use revolutionary tech to get extra money!"])
 
@@ -133,7 +134,25 @@ def house():
 
 
         if button_to_open == 3:
-            sound("map_locked")
+            if player.level < CHARACTER_MAX_LEVEL:
+                sound("map_locked")
+                continue
+            selected_button = 3
+            try:
+                converted_xp, gold = convert_excess_xp()
+            except (OSError, ValueError):
+                buttons[3]["text"] = "Could not save conversion. Please try again."
+                sound("error2")
+            else:
+                if converted_xp:
+                    buttons[3]["text"] = f"{format_number(converted_xp)} XP → {format_number(gold)} gold."
+                    tier = next((index for index, limit in enumerate((1500, 2500, 5000, 7500), 1)
+                                 if converted_xp <= limit), 5)
+                    sound(f"reward_{tier}")
+                else:
+                    buttons[3]["text"] = "No XP to convert yet."
+                    sound("map_locked")
+            redraw_buttons = True
             continue
 
         if button_to_open == 4:
@@ -231,42 +250,49 @@ def fade_into_house(picture):
     background = terminal_background() or (0, 0, 0)
     animate = animations_enabled() and setting.effective_setting("menu_transitions")
     rate = max(0.1, animation_rate())
+    # Parse styles and spatial timing once, rather than once per cell/frame.
+    styles = {}
+    prepared = []
+    for row in range(1, rows + 1):
+        row_delay = 0.04 * (0.5 + 0.5 * math.sin(row * 0.35))
+        for column in range(1, columns + 1):
+            character, style = cells.get((row, column), (" ", reset))
+            if character is None:
+                continue
+            if style not in styles:
+                normalized = style.replace("\x1b[37m", "\x1b[38;2;193;193;193m")
+                normalized = normalized.replace("\x1b[90m", "\x1b[38;2;128;128;128m")
+                normalized = normalized.replace("\x1b[47m", "\x1b[48;2;193;193;193m")
+                colors = tuple(
+                    (match[0], match[1], tuple(map(int, match.group(2, 3, 4))))
+                    for match in re.finditer(r"\x1b\[(38|48);2;(\d+);(\d+);(\d+)m", normalized))
+                styles[style] = (normalized, colors)
+            prepared.append((row, column, character, styles[style],
+                             0.20 * (columns - column) / columns + row_delay))
     started = time.monotonic()
     last_colors = {}
     while True:
         elapsed = (time.monotonic() - started) * rate
         output = []
-        for row in range(1, rows + 1):
-            for column in range(1, columns + 1):
-                delay = 0.20 * (columns - column) / columns
-                delay += 0.04 * (0.5 + 0.5 * math.sin(row * 0.35))
-                if animate:
-                    local = max(0, min(1, (elapsed - delay) / 0.72))
-                else:
-                    local = 1
-                if local <= 0:
-                    continue
-                fade = 1 - (1 - local) ** 3
-                pulse = 0.18 * math.sin(local * math.pi) ** 4
-                character, style = cells.get((row, column), (" ", reset))
-                if character is None:
-                    continue
-
-                style = style.replace(chr(27) + "[37m", chr(27) + "[38;2;193;193;193m")
-                style = style.replace(chr(27) + "[90m", chr(27) + "[38;2;128;128;128m")
-                style = style.replace(chr(27) + "[47m", chr(27) + "[48;2;193;193;193m")
-                faded_style = style
-                for match in re.finditer(r"\x1b\[(38|48);2;(\d+);(\d+);(\d+)m", style):
-                    values = tuple(map(int, match.group(2, 3, 4)))
-                    new_color = []
-                    for (listed_bg, listed_value) in zip(background, values):
-                        new_color.append(round(max(0, min(255, listed_bg + (listed_value - listed_bg) * fade + (255 - listed_value) * pulse))))
-                    color = new_color
-                    replacement = chr(27) + "[" + match[1] + ";2;" + ";".join(map(str, color)) + "m"
-                    faded_style = faded_style.replace(match[0], replacement)
-                if last_colors.get((row, column)) != faded_style:
-                    output.append(f"[{row};{column}H#5{faded_style}{character}{reset}")
-                    last_colors[row, column] = faded_style
+        pending = []
+        for row, column, character, style_data, delay in prepared:
+            local = max(0, min(1, (elapsed - delay) / 0.72)) if animate else 1
+            if local < 1:
+                pending.append((row, column, character, style_data, delay))
+            if local <= 0:
+                continue
+            fade = 1 - (1 - local) ** 3
+            pulse = 0.18 * math.sin(local * math.pi) ** 4
+            faded_style, colors = style_data
+            for original, mode, values in colors:
+                color = [round(max(0, min(255, bg + (value - bg) * fade + (255 - value) * pulse)))
+                         for bg, value in zip(background, values)]
+                replacement = "\x1b[" + mode + ";2;" + ";".join(map(str, color)) + "m"
+                faded_style = faded_style.replace(original, replacement)
+            if last_colors.get((row, column)) != faded_style:
+                output.append(f"\x1b[{row};{column}H\x1b#5{faded_style}{character}{reset}")
+                last_colors[row, column] = faded_style
+        prepared = pending
         if output:
             print("".join(output), end="", flush=True)
         if not animate or elapsed >= 0.96:
@@ -355,8 +381,7 @@ def draw_house_scene():
     print("".join(output), end="", flush=True)
 
 
-    from Scripts.player_colors import color_values
-    character_color = rgb(*color_values(player))
+    from Scripts.player_colors import color_values, portrait_colors
 
     figure = (
         "   ██████", " ██      ██", " ██ •  • ██", " ██      ██",
@@ -366,10 +391,10 @@ def draw_house_scene():
     )
 
 
-    for row, line in enumerate(figure, start=12):
+    for row, (line, figure_ink) in enumerate(zip(figure, portrait_colors(player, len(figure))), start=12):
         for column, character in enumerate(line, start=55):
             if character != " ":
-                print(f"[{row};{column}H{character_color}{character}{reset}", end="")
+                print(f"[{row};{column}H{figure_ink}{character}{reset}", end="")
 
 
     heading = random.choice(("Available options:", "What's the plan?", "Pick your next bad idea:", "Things to press:"))
@@ -380,8 +405,8 @@ def draw_house_scene():
 
     from Scripts.Screens.character_screen import character_exp_progress
     from Scripts.functions import rgback
-    from Scripts.player_colors import color_values
     player_values = color_values(player)
+    character_color = rgb(*player_values)
     player_bar = rgback(*player_values)
     player_bar_dark = rgback(*(round(value * .22) for value in player_values))
     mint = rgb(186, 243, 219)
@@ -466,7 +491,7 @@ def draw_house_scene():
 
 
 def draw_house_clock(now, minute_shine=None, hour_shine=None, *, top=16, left=39, post=True):
-    from Scripts.functions import animations_enabled, bold, reset, rgb, shine, x7, xf
+    from Scripts.functions import animations_enabled, bold, clock_uses_12_hours, reset, rgb, shine, x7, xf
 
     local = time.localtime(now)
     fence = rgb(180, 170, 155)
@@ -479,17 +504,24 @@ def draw_house_clock(now, minute_shine=None, hour_shine=None, *, top=16, left=39
     else:
         amount = 1
     colon = rgb(*(round(a + (b - a) * amount) for a, b in zip(gray, white)))
-    hours = f"{xf}{bold}{local.tm_hour:02d}"
+    twelve_hour = clock_uses_12_hours()
+    hour = (local.tm_hour % 12 or 12) if twelve_hour else local.tm_hour
+    hours = f"{xf}{bold}{hour:02d}"
     minutes = f"{xf}{bold}{local.tm_min:02d}"
     if hour_shine is not None and 0 <= now - hour_shine < 1:
-        hours = shine(f"{local.tm_hour:02d}", offset=now - hour_shine,
+        hours = shine(f"{hour:02d}", offset=now - hour_shine,
                       color=(255, 255, 255), start_color=white, bold=True, speed=1)
     if minute_shine is not None and 0 <= now - minute_shine < 1:
         minutes = shine(f"{local.tm_min:02d}", offset=now - minute_shine,
                         color=(255, 255, 255), start_color=white, bold=True, speed=1)
     clock = f"{hours}{colon}{bold}:{minutes}{colon}{bold}:{xf}{bold}{local.tm_sec:02d}"
-    print(f"""[{top};{left}H{fence}╭──────────╮{reset}
+    if twelve_hour:
+        clock += f" {'AM' if local.tm_hour < 12 else 'PM'}"
+    width = 13 if twelve_hour else 10
+    stem = (width + 2) // 2
+    bottom = "─" * (stem - 1) + "┬" + "─" * (width - stem) if post else "─" * width
+    print(f"""[{top};{left}H{fence}╭{'─' * width}╮{reset}
 [{top + 1};{left}H{fence}│ {clock}{reset}{fence} │{reset}
-[{top + 2};{left}H{fence}{'╰─────┬────╯' if post else '╰──────────╯'}{reset}""", end="", flush=True)
+[{top + 2};{left}H{fence}╰{bottom}╯{reset}""", end="", flush=True)
     if post:
-        print(f"[{top + 3};{left + 6}H{fence}│{reset}[{top + 4};{left + 6}H{fence}┴{reset}", end="", flush=True)
+        print(f"[{top + 3};{left + stem}H{fence}│{reset}[{top + 4};{left + stem}H{fence}┴{reset}", end="", flush=True)

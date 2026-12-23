@@ -4,6 +4,7 @@ The renderer owns layout, the data objects own persistence, and this module
 owns only the short-lived state of an edit (focused value, save, or cancel).
 """
 
+from Scripts.haptics import slider_tick
 from Scripts.Settings.keybinds import SETTINGS as KEYBIND_SETTINGS
 from Scripts.Settings.controls import SETTINGS as CONTROL_SETTINGS
 
@@ -63,7 +64,7 @@ def volume_slider_parts(item, value):
     """Return the track segments and label for a stepped slider."""
     minimum = item.get("min", 0)
     maximum = item.get("max", 10)
-    span = max(1, maximum - minimum)
+    span = maximum - minimum or 1
     steps = slider_step_count(item)
     position = round((value - minimum) * steps / span)
     position = max(0, min(steps, position))
@@ -71,8 +72,27 @@ def volume_slider_parts(item, value):
     return "─" * position, "●", "─" * (steps - position), label
 
 
+def colored_slider_track(item, value, accent, muted, *, show_span=True):
+    """Color the thumb and the track between the saved default and live value."""
+    before, thumb, after, _ = volume_slider_parts(item, value)
+    default = item.get("default")
+    if default is None:
+        return f"{muted}{before}{accent}{thumb}{muted}{after}"
 
-
+    default_before, _, _, _ = volume_slider_parts(item, default)
+    position = len(before)
+    default_position = len(default_before)
+    if not show_span:
+        if default_position < position:
+            before = before[:default_position] + "┼" + before[default_position + 1:]
+        elif default_position > position:
+            offset = default_position - position - 1
+            after = after[:offset] + "┼" + after[offset + 1:]
+        return f"{muted}{before}{accent}{thumb}{muted}{after}"
+    if default_position < position:
+        return f"{muted}{before[:default_position]}{accent}{before[default_position:]}{thumb}{muted}{after}"
+    span = default_position - position
+    return f"{muted}{before}{accent}{thumb}{after[:span]}{muted}{after[span:]}"
 
 
 def setting_is_off(item, value):
@@ -195,6 +215,8 @@ class SettingEditor:
             return False
         self.value = value
         self.message = ""
+        if self.item.get("type") == "slider":
+            slider_tick(value, self.item.get("min", 0), self.item.get("max", 10))
         if self.preview is not None and self.item.get("display") == "volume":
             self._previewed = True
             self.preview(self.item, value)

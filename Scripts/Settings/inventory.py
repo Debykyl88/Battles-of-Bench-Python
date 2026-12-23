@@ -1,5 +1,13 @@
 SETTINGS = [
     {
+        "name": "Protect equipped gear",
+        "attr": "protect_equipped_gear",
+        "type": "bool",
+        "default": True,
+        "description": "Like to delete your gear by accident? This will prevent you from salvaging your equipped items.",
+        "accepted": ["Off", "On"],
+    },
+    {
         "name": "Sort items automatically",
         "attr": "sort_items_automatically",
         "type": "bool",
@@ -13,7 +21,7 @@ SETTINGS = [
         "type": "choice",
         "choices": ['Name', 'Level', 'Rarity'],
         "default": "Name",
-        "description": "Select the primary criteria for sorting items.",
+        "description": "What do you most want to see when sorting your inventory? Choose a method to sort your items by.",
         "accepted": ['Name', 'Level', 'Rarity'],
     },
     {
@@ -22,7 +30,7 @@ SETTINGS = [
         "type": "choice",
         "choices": ['Ascending', 'Descending'],
         "default": "Ascending",
-        "description": "Set the direction of your selected sorting criteria.",
+        "description": "Reverse the order of your sorting rules!",
         "accepted": ['Ascending', 'Descending'],
     },
     {
@@ -30,26 +38,26 @@ SETTINGS = [
         "attr": "remember_last_inventory_selection",
         "type": "bool",
         "default": False,
-        "description": "Constantly switching between screens? This will remember the last selected item in your inventory.",
+        "description": "Busy as a bee, switching between screens? This will remember the last selected item in your inventory.",
         "accepted": ['Off', 'On'],
     },
     {
-        "name": "Compare weapons based on...",
+        "name": "Weapon comparison",
         "attr": "weapon_comparison_metric",
         "type": "choice",
         "choices": ['Normal damage', 'Critical damage', 'Average damage'],
         "default": "Average damage",
-        "description": "What do you want to focus on when you put 2 weapons side by side in the comparison screen?",
+        "description": "What do you deem most important when comparing weapons? Choose a metric to compare your weapons by.",
         "accepted": ['Normal damage', 'Critical damage', 'Average damage'],
     },
     {
-        "name": "Upgrade items...",
+        "name": "Gear upgrade mode",
         "attr": "item_level_up_mode",
         "type": "choice",
         "choices": ['All', 'One at a time'],
         "value_labels": {'All': 'To max possible level', 'One at a time': 'One level at a time'},
         "default": "All",
-        "description": "Choose whether an upgrade adds one level or raises the item to its highest available level.",
+        "description": "Upgrade one level at a time or buy as many levels as you can afford.",
         "accepted": ['All', 'One at a time'],
     },
 ]

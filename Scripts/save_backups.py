@@ -2,6 +2,9 @@
 from pathlib import Path
 from contextlib import contextmanager
 from contextvars import ContextVar
+from collections import OrderedDict
+import threading
+import os
 import tempfile
 import time
 import zipfile
@@ -9,6 +12,35 @@ import json
 from datetime import datetime, timezone
 
 _transactions = ContextVar('save_backup_transactions', default=None)
+
+
+# Cache source bytes, not snapshots: every archive remains a complete ZIP.
+# File identity and ctime detect replacements and edits with preserved mtimes.
+_backup_content_cache = OrderedDict()
+_backup_cache_bytes = 0
+_BACKUP_CACHE_BUDGET = 32 * 1024 * 1024
+_backup_cache_lock = threading.RLock()
+
+
+def _backup_content(path):
+    global _backup_cache_bytes
+    stat = path.stat()
+    stamp = (stat.st_dev, stat.st_ino, stat.st_size, stat.st_mtime_ns, stat.st_ctime_ns)
+    with _backup_cache_lock:
+        cached = _backup_content_cache.get(path)
+        if cached is not None and cached[0] == stamp:
+            _backup_content_cache.move_to_end(path)
+            return cached[1]
+        if cached is not None:
+            _backup_cache_bytes -= len(_backup_content_cache.pop(path)[1])
+        content = path.read_bytes()
+        if len(content) <= _BACKUP_CACHE_BUDGET:
+            while _backup_content_cache and _backup_cache_bytes + len(content) > _BACKUP_CACHE_BUDGET:
+                _, old = _backup_content_cache.popitem(last=False)
+                _backup_cache_bytes -= len(old[1])
+            _backup_content_cache[path] = (stamp, content)
+            _backup_cache_bytes += len(content)
+        return content
 
 
 @contextmanager
@@ -33,7 +65,7 @@ def trim_backups(root, count):
         archive.unlink()
 
 
-def backup_before_write(root, path, value, count):
+def backup_before_write(root, path, value, count, *, check_unchanged=True):
     """Archive the previous state before changing a save file."""
     root, path = Path(root).resolve(), Path(path).resolve()
     try:
@@ -44,7 +76,7 @@ def backup_before_write(root, path, value, count):
         return
     if 'Backups' in relative.parts or path.suffix != '.txt':
         return
-    if path.exists() and path.read_bytes() == str(value).encode('utf-8'):
+    if check_unchanged and path.exists() and path.read_bytes() == str(value).encode('utf-8'):
         return
     if not path.exists() and not all(
         (root / file).exists() for file in ('Player/data.txt', 'Settings/settings.txt')
@@ -84,10 +116,19 @@ def create_backup(root, name="", manual=False):
             temporary = Path(stream.name)
         with zipfile.ZipFile(temporary, 'w', compression=zipfile.ZIP_DEFLATED) as archive:
             archive.writestr('backup.json', json.dumps(metadata, indent=4, ensure_ascii=False))
+            player_name = root / "General" / "playername.txt"
+            if player_name.is_file():
+                archive.writestr("General/playername.txt", _backup_content(player_name))
             for folder in ('Player', 'Items', 'Settings'):
-                for source in sorted((root / folder).rglob('*.txt')):
-                    if source.is_file() and 'Backups' not in source.relative_to(root).parts:
-                        archive.write(source, source.relative_to(root))
+                for directory_path, folders, filenames in os.walk(root / folder):
+                    # Do not traverse growing backup trees merely to exclude them.
+                    folders[:] = sorted(name for name in folders if name != 'Backups')
+                    for filename in sorted(filenames):
+                        source = Path(directory_path) / filename
+                        if source.suffix == '.txt' and source.is_file():
+                            content = _backup_content(source)
+                            info = zipfile.ZipInfo.from_file(source, source.relative_to(root))
+                            archive.writestr(info, content, compress_type=zipfile.ZIP_DEFLATED)
         temporary.replace(destination)
         return destination
     finally:

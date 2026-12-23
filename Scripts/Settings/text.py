@@ -1,39 +1,78 @@
+"""Short descriptions shown when Simplify tutorials is on."""
+
 SIMPLE_DESCRIPTIONS = {
-    "battle_difficulty": "Pick a fair fight, or push your luck.",
+    # Battles
+    "battle_difficulty": "Set how difficult battles are.",
     "battle_turn_delay": "How long to wait after you attack.",
-    "battle_short_action_log": "Show only short action results, without turn messages.",
     "victory_celebration": "Choose how much animation plays after a win.",
-    "animation_speed": "Choose animation speed from 0.5x to 2x. 1x is the usual speed.",
-    "menu_transitions": "Play an animation when changing menus.",
-    "flipboard_animations": "Animate letters when text changes.",
-    "text_shine": "Play a moving shine across text.",
-    "rainbow_text": "Show rainbow colors on decorated text.",
-    "disable_startup_animation": "Load the active profile and skip profile selection.",
+    "battle_short_action_log": "Show only short action results, without turn messages.",
+    "player_health_display": "Show your health as a number, a bar, or both.",
     "battle_health_display": "Show enemy health as a number, a bar, or both.",
-    "master": "Change the volume of all audio.",
-    "sound": "Change the volume of menu and reward sounds.",
-    "ambient": "Change the volume of looping ambient sounds, which fade in over three seconds.",
-    "sfx": "Change the volume of battle hits.",
-    "dialogue": "Change voice volume.",
-    "music": "Change music volume.",
-    "disable_audio_completely": "Turn off all audio. Your volume settings are kept.",
-    "spatial": "Play battle hits from the left or right speaker.",
-    "attack": "Choose the key used to attack.",
-    "heal": "Choose the heal key.",
-    "skill": "Choose the skill key.",
-    "ult": "Choose the ultimate key.",
+    "battle_details": "Choose how much you see about each enemy.",
+
+    # Controls
+    "confirmation_hold_duration": "Choose how long to hold a key or button to confirm.",
+    "scroll_sensitivity": "Choose how fast the mouse wheel scrolls.",
+    "mouse_controls": "Turn this off to use only the keyboard for menu navigation.",
     "back": "Choose the key used to go back.",
     "confirm": "Choose the key used to confirm an action.",
     "deny": "Choose the key used to cancel an action.",
+    "attack": "Choose the key used to attack.",
+    "skill": "Choose the skill key.",
+    "ult": "Choose the ultimate key.",
+    "heal": "Choose the heal key.",
     "forfeit": "Choose the key used to leave a battle.",
+
+    # Look & feel
+    "animation_speed": "Choose animation speed from 0.5x to 2x. 1x is the usual speed.",
+    "slider_defaults": "Highlight the gap between a slider and its starting value.",
+    "rainbow_text": "Important text receives a rainbow effect when you turn this on.",
+    "text_shine": "Find your cursor easier by letting it move with color.",
+    "menu_transitions": "Play an animation when changing menus.",
+    "disable_startup_animation": "Load the active profile and skip profile selection.",
+    "clock_format": "Show times like 5:30 PM or 17:30.",
+    "profile_menu_theme": "Pick a menu color scheme or let it follow the time of day.",
+    "number_format": "Show large numbers like 1,000,000 or 1M.",
+
+    # Sound & music
+    "master": "Change the volume of all audio.",
+    "music": "Change music volume.",
+    "sound": "Change the volume of menu and reward sounds.",
+    "sfx": "Change the volume of battle hits.",
+    "ambient": "Change the volume of looping ambient sounds, which fade in over three seconds.",
+    "disable_audio_completely": "Turn off all audio. Your volume settings are kept.",
+    "menu_feedback_sounds": "Play a sound when you move through menus.",
+    "mute_music_for_other_apps": "On Mac, mute game music while another app plays sound.",
+    "music_selection": "Pick a song for the house and village, or let the game choose.",
+    "test_audio": "Play a sound to check your audio.",
+
+    # Accessibility
+    "high_contrast_colors": "Make dark text easier to see.",
+    "simplify_tutorials": "Turn on short descriptions for settings.",
+    "reduce_motion": "Turn off every animation in the game.",
     "flash_effects": "Turn screen flashes on or off.",
-    "reduce_motion": "Turn off animations and moving text.",
     "auto_advance_dialogue": "Continue dialogue automatically.",
-    "double_tap_confirmation": "Double-tap instead of holding to confirm important actions.",
-    "simplify_tutorials": "Use shorter instructions and simpler menu wording.",
+    "confirmation_method": "Choose one tap, two taps, or holding to confirm.",
+
+    # Inventory
+    "protect_equipped_gear": "While you're wearing a piece of gear, it won't be sold by accident.",
     "sort_items_automatically": "Sort items whenever you open the inventory.",
-    "remember_last_inventory_selection": "Remember your bag selection until you close the game.",
-    "item_level_up_mode": "Upgrade one level at a time or straight to the highest available level.",
+    "remember_last_inventory_selection": "Remember the last selected item in your inventory.",
     "inventory_sorting": "Choose how to sort your items.",
     "inventory_sort_order": "Choose the direction used to sort your items.",
+    "weapon_comparison_metric": "Compare weapons by normal, critical, or average damage.",
+    "item_level_up_mode": "Upgrade one level at a time or straight to the highest available level.",
+
+    # Save & data
+    "browse_backups": "Manage saved copies and recover deleted profiles.",
+    "reset_settings": "Put settings and keys back to their defaults.",
+    "backup_count": "Set how many backups to keep. Lowering this can delete older ones.",
+
+    # Developer
+    "console_autocomplete": "Show command suggestions. Press Tab to fill one in.",
+    "console_feedback_sounds": "Play a sound when a command works or fails.",
+    "console_field_descriptions": "Explain what each item detail means as you type.",
+    "console_wrap_help": "Split long help text across lines so it fits on screen.",
+    "console_edit_preview": "See what a command will change before you run it.",
+    "console_autocomplete_type": "Suggest short slash commands or whole words.",
 }

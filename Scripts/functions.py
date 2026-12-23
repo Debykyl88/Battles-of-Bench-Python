@@ -13,6 +13,7 @@ import os
 import tempfile
 from functools import wraps
 import json
+from Scripts.Settings.schema import FIXED_SETTINGS
 from Scripts.Settings.schema import KEYBIND_DEFAULTS
 from Scripts.Settings.schema import PERSISTENT_DEFAULTS
 from Scripts.Settings.schema import SETTINGS_BY_ATTR
@@ -28,6 +29,9 @@ import time
 import random
 import ctypes
 from Scripts.profiles import ProfileStore
+from Scripts.player_colors import (
+    DEFAULT_CUSTOM_COLOR, DEFAULT_GRADIENT, LAST_COLOR_CHOICE, color_values, validate_gradient,
+)
 from Scripts.Settings.editor import SettingEditor
 
 # Gameplay constants and data paths
@@ -35,13 +39,13 @@ PROJECT_ROOT = Path(__file__).resolve().parents[1]
 
 RGB="[38;2;"
 
-version=2
+version=3
 
 subversion=0
 
 subberversion=0
 
-VERSION_LABEL = f"{version}.{subversion}-pre1"
+VERSION_LABEL = f"Beta {version}.{subversion}"
 
 CHARACTER_MAX_LEVEL = 100
 
@@ -55,13 +59,15 @@ HEADWEAR_MAX_LEVEL = 20
 
 FRAGMENT_MAX_LEVEL = 15
 
-WEAPON_REFINEMENT_MAX = 3
+WEAPON_REFINEMENT_MAX = 5
 
 WEAPON_REFINEMENT_CRIT_DAMAGE = 7.5
 
 WEAPON_REFINEMENT_ATK_RATE = 0.10
 
 WEAPON_REFINEMENT_DUST_BASE_COST = 50
+
+LOADOUT_SLOT_COUNT = 5
 
 FRAGMENT_SLOTS = ("Bracelet", "Necklace", "Ring")
 
@@ -202,6 +208,7 @@ xe = rgb(240, 232, 158)
 xf = rgb(242, 242, 242)
 xlred = rgb(255, 143, 116)
 xlorange = rgb(255, 222, 167)
+xlgold = rgb(255, 222, 159)
 xlbrown = rgb(213, 126, 65)
 xbrown = rgb(137, 81, 42)
 xg = rgb(137, 81, 42)
@@ -258,9 +265,15 @@ def save_operation(action):
 
 def write_file(path, value):
     path = Path(path)
+    content = str(value).encode("utf-8")
+    try:
+        if path.read_bytes() == content:
+            return False
+    except FileNotFoundError:
+        pass
     path.parent.mkdir(parents=True, exist_ok=True)
     owner = globals().get("setting")
-    backup_before_write(PROJECT_ROOT, path, value, getattr(owner, "backup_count", 3))
+    backup_before_write(PROJECT_ROOT, path, value, getattr(owner, "backup_count", 3), check_unchanged=False)
     temp_path = None
     try:
         # finish writing before replacing the old file
@@ -268,6 +281,7 @@ def write_file(path, value):
             temp_path = Path(f.name)
             f.write(str(value))
         os.replace(temp_path, path)
+        return True
     finally:
         if temp_path is not None and temp_path.exists():
             temp_path.unlink()
@@ -275,12 +289,20 @@ def write_file(path, value):
 
 def update(path, value):
     # Normalize path
-    full_path = os.path.join(os.getcwd(), path + ".txt")
+    full_path = PROJECT_ROOT / (path + ".txt")
     write_file(full_path, value)
 
 
+def read_text(path, default=None):
+    """Read textual game data without numeric type inference."""
+    try:
+        return (PROJECT_ROOT / (path + ".txt")).read_text(encoding="utf-8").strip()
+    except FileNotFoundError:
+        return default
+
+
 def read(path, default=None):
-    full_path = os.path.join(os.getcwd(), path + ".txt")
+    full_path = PROJECT_ROOT / (path + ".txt")
     if not os.path.exists(full_path):
         return default
     with open(full_path, "r", encoding="utf-8") as f:
@@ -302,6 +324,17 @@ class GeneralVariables:
     pass
 
 
+LIFETIME_COUNTERS = (
+    "battles_won", "battles_lost", "battles_withdrawn", "battle_xp_earned", "battle_gold_earned",
+    "gear_levels_added", "weapons_refined", "gear_salvaged",
+)
+
+
+def record_lifetime(player, **increments):
+    for counter, amount in increments.items():
+        setattr(player, counter, getattr(player, counter, 0) + amount)
+
+
 class PlayerData:
     def __init__(self, filename="data.txt"):
         # ───────────── PATH SETUP ─────────────
@@ -315,11 +348,13 @@ class PlayerData:
         # Only keys here will be saved to file
         self._persistent_fields = {
             "color_choice": 0,
-            "custom_color": 12180711,
+            "custom_color": DEFAULT_CUSTOM_COLOR,
+            "custom_gradient": DEFAULT_GRADIENT,
             "dust": 0,
             "gems": 0,
             "healing_potions": 1,
             "level": 1,
+            "loadouts": (None,) * LOADOUT_SLOT_COUNT,
             "money": 0,
             "skill_main": 1,
             "skill_skill": 1,
@@ -327,15 +362,11 @@ class PlayerData:
             "skill_talent": 1,
             "xp": 0,
             "xpneeded": 25,
-            "tryd": 0
+            "tryd": 0,
+            **dict.fromkeys(LIFETIME_COUNTERS, 0),
         }
 
-        player_name_path = os.path.join(os.getcwd(), "General", "playername.txt")
-        if os.path.exists(player_name_path):
-            with open(player_name_path, "r", encoding="utf-8") as f:
-                self.name = f.read().strip() or "Player"
-        else:
-            self.name = "Player"
+        self.name = read_text("General/playername") or "Player"
 
         self.load()
 
@@ -356,17 +387,22 @@ class PlayerData:
         # Load persistent stats only
         for key, default in self._persistent_fields.items():
             setattr(self, key, self._validated_value(key, data.get(key, default), default))
-        from Scripts.player_colors import color_values
         self.color = rgb(*color_values(self))
 
     def _validated_value(self, key, value, default):
+        if key == "custom_gradient":
+            return validate_gradient(value)
+        if key == "loadouts":
+            from Scripts.character_equipment import validate_loadouts
+
+            return validate_loadouts(value)
         if not isinstance(value, int) or isinstance(value, bool):
             return default
         minimum = 1 if key == "level" or key == "xpneeded" or key.startswith("skill_") else 0
         if value < minimum:
             return default
         if key == "color_choice":
-            return min(value, 22)
+            return min(value, LAST_COLOR_CHOICE)
         if key == "custom_color":
             return min(value, 0xffffff)
         if key == "level":
@@ -385,7 +421,6 @@ class PlayerData:
             key: getattr(self, key)
             for key in self._persistent_fields.keys()
         }
-        from Scripts.player_colors import color_values
         self.color = rgb(*color_values(self))
         write_file(self._path, json.dumps(data, indent=4))
 
@@ -545,6 +580,10 @@ class SettingsData:
 
     def load(self):
         data = self._read_json(self._path)
+        migrated_confirmation = "double_tap_confirmation" in data
+        if migrated_confirmation:
+            old_confirmation = data.pop("double_tap_confirmation")
+            data.setdefault("confirmation_method", "Double-tap" if old_confirmation is True else "Hold")
         if (
             data.get("inventory_sorting") == "Off"
             and "sort_items_automatically" not in data
@@ -563,8 +602,11 @@ class SettingsData:
         # remembered bag positions belong to this run, not the save file
         data.pop("inventory_last_selections", None)
         legacy_keybinds = self._read_json(self._legacy_keybind_path)
-        needs_sync = speed_migrated or set(self._persistent_fields) - set(data)
-        needs_sync = needs_sync or "battle_preview_outcomes" in data or "show_detailed_action_value" in data
+        needs_sync = migrated_confirmation or speed_migrated or set(self._persistent_fields) - set(data)
+        needs_sync = needs_sync or any(key in data for key in (
+            "battle_preview_outcomes", "show_detailed_action_value", "enable_character_color_page",
+        ))
+        needs_sync = needs_sync or any(attr in data for attr in FIXED_SETTINGS)
 
         for key, default in self._persistent_fields.items():
             if key in data:
@@ -576,13 +618,15 @@ class SettingsData:
             value = self._validated_value(key, value, default)
             setattr(self, key, value)
 
+        for attr, value in FIXED_SETTINGS.items():
+            setattr(self, attr, value)
         # save old binds and any new settings
         if needs_sync or not os.path.exists(self._path):
             self.save()
 
     def save(self):
-
-
+        for attr, value in FIXED_SETTINGS.items():
+            setattr(self, attr, value)
         for key, default in self._persistent_fields.items():
             value = getattr(self, key, default)
             setattr(self, key, self._validated_value(key, value, default))
@@ -590,8 +634,9 @@ class SettingsData:
         for key, default in self._persistent_fields.items():
             data[key] = getattr(self, key, default)
 
-        write_file(self._path, json.dumps(data, indent=4))
-        trim_backups(PROJECT_ROOT, self.backup_count)
+        changed = write_file(self._path, json.dumps(data, indent=4))
+        if changed:
+            trim_backups(PROJECT_ROOT, self.backup_count)
         # Initial migration can save before bootstrap assigns setting.
         if globals().get("setting") is self:
             apply_display_preferences()
@@ -805,6 +850,8 @@ def getx(
     timeout=None, # optional input timeout
     initial="",
     cancelable=False,
+    *,
+    empty_value=None,
 ):
     # prepare input
     if expect == "key":
@@ -930,7 +977,7 @@ def getx(
                     move(row + 1, 1)
                     cursor(False)
                     print()
-                    return None
+                    return empty_value
                 flash_prompt(row, col, prompt)
                 continue
 
@@ -977,6 +1024,9 @@ def getx(
 
 
 def apply_display_preferences():
+    from Scripts.console_input import set_scroll_sensitivity
+
+    set_scroll_sensitivity(getattr(setting, "scroll_sensitivity", 1.0))
     globals().update(_DEFAULT_READABILITY_PALETTE)
     if setting.high_contrast_colors:
         globals().update(x0=rgb(180, 180, 180), x1=rgb(110, 185, 255),
@@ -1148,6 +1198,10 @@ def format_number(value):
     if numeric.is_integer():
         return f"{int(numeric):,}"
     return f"{numeric:,.2f}".rstrip("0").rstrip(".")
+
+
+def clock_uses_12_hours():
+    return getattr(globals().get("setting"), "clock_format", "24-hour") == "12-hour"
 
 
 def menu_navigation_key(pressed):
@@ -1477,7 +1531,8 @@ def rainbow(text, offset=0, bold=False, italic=False, preview=False, speed=None)
     return result + "\033[0m"
 
 
-def shine(text, offset=0, color=(255, 255, 0), bold=False, start_color=None, italics=False, underline=False, fade_out=False, preview=False, speed=None):
+def shine(text, offset=0, color=(255, 255, 0), bold=False, start_color=None, italics=False, underline=False,
+          fade_out=False, preview=False, speed=None, *, smooth=False):
     style = ("\033[1m" if bold else "") + ("\033[3m" if italics else "") + ("\033[4m" if underline else "")
     if start_color is None:
         start_color = (255, 255, 255)
@@ -1496,35 +1551,25 @@ def shine(text, offset=0, color=(255, 255, 0), bold=False, start_color=None, ita
     # ⚙️ tuning
     active_window = 0.75   # how long shine is active
     width = 0.6           # how wide the shine is
-    intensity = 3         # intensity falloff (higher = sharper shine, lower = more spread out)
+    intensity = 1 / width if smooth else 3
+    center = -width + cycle / active_window * (1 + 2 * width)
+    quantize = round if smooth else int
 
     for i, char in enumerate(text):
         t = i / (length - 1) if length > 1 else 0
 
         if fade_out:
             strength = max(0, min(1, (cycle * (1 + width) - t) / width))
-            r = int(start_color[0] * (1 - strength) + color[0] * strength)
-            g = int(start_color[1] * (1 - strength) + color[1] * strength)
-            b = int(start_color[2] * (1 - strength) + color[2] * strength)
         elif cycle > active_window:
-            # 💤 fully idle (no shine at all)
-            r, g, b = start_color
-
+            strength = 0
         else:
-            # normalize 0 → 1 within active window
-            t_cycle = cycle / active_window
+            strength = max(0, 1 - abs(t - center) * intensity)
+        if smooth:
+            strength = strength * strength * (3 - 2 * strength)
 
-            # 👇 IMPORTANT: extend travel range
-            center = -width + t_cycle * (1 + 2 * width)
-
-            dist = abs(t - center)
-
-            # smooth falloff
-            strength = max(0, 1 - dist * intensity)
-
-            r = int(start_color[0] * (1 - strength) + color[0] * strength)
-            g = int(start_color[1] * (1 - strength) + color[1] * strength)
-            b = int(start_color[2] * (1 - strength) + color[2] * strength)
+        r = quantize(start_color[0] * (1 - strength) + color[0] * strength)
+        g = quantize(start_color[1] * (1 - strength) + color[1] * strength)
+        b = quantize(start_color[2] * (1 - strength) + color[2] * strength)
         result += f"\033[38;2;{r};{g};{b}m{style}{char}"
     return result + "\033[0m"
 
@@ -1536,7 +1581,7 @@ def flipboard(text, offset=0, color=(255, 255, 0), bold=False, italics=False, un
     else:
         r, g, b = color
         text_color = f"\033[38;2;{r};{g};{b}m"
-    if not animations_enabled() or (not preview and not getattr(setting, "flipboard_animations", True)) or offset >= 1:
+    if not animations_enabled() or (not preview and not getattr(setting, "flipboard_animations", False)) or offset >= 1:
         return f"{text_color}{style}{text}\033[0m"
     if offset <= 0:
         if start_text is not None:
@@ -1736,6 +1781,32 @@ def bignumber(number_str, display=False, background=None):
 
 
 # Inventory and fragment mechanics
+def excess_xp_gold(xp):
+    """Original House rate: 4x for 5k XP, 2x for the next 10k, then 1x."""
+    xp = max(0, int(xp))
+    return min(xp, 5000) * 4 + min(max(0, xp - 5000), 10000) * 2 + max(0, xp - 15000)
+
+
+@save_operation
+def convert_excess_xp():
+    """Convert stored XP at the character cap with one atomic player save."""
+    player.load()
+    if player.level < CHARACTER_MAX_LEVEL or player.xp <= 0:
+        return 0, 0
+    xp = player.xp
+    gold = excess_xp_gold(xp)
+    previous = vars(player).copy()
+    try:
+        player.xp = 0
+        player.money += gold
+        player.save()
+    except Exception:
+        vars(player).clear()
+        vars(player).update(previous)
+        raise
+    return xp, gold
+
+
 def get_item_max_level(category):
     return {
         "Weapons": WEAPON_MAX_LEVEL,
@@ -1790,6 +1861,8 @@ def _reset_object(obj, defaults):
 
 
 def _load_armor_item_fields(target, parts, category):
+    from types import SimpleNamespace
+    destination, target = target, SimpleNamespace()
     target.type_raw = parts[0] if len(parts) > 0 else None
     target.rarity = parts[1] if len(parts) > 1 else None
     target.name = parts[2] if len(parts) > 2 else None
@@ -1811,7 +1884,10 @@ def _load_armor_item_fields(target, parts, category):
             target.level,
             target.level_power,
         )
-    return target
+    get_scaled_equipment_stat(target, "defense")
+    _clear_object(destination)
+    vars(destination).update(vars(target))
+    return destination
 
 
 def _armor_item_parts(target, category):
@@ -1990,7 +2066,8 @@ def fragment_item_parts(fragment_obj):
 def load_fragment_item_fields(target, parts):
 
 
-    _clear_object(target)
+    from types import SimpleNamespace
+    destination, target = target, SimpleNamespace()
     if parts and parts[0] in FRAGMENT_SLOTS:
         target.slot = parts[0]
         target.name = parts[1] if len(parts) > 1 else f"Unnamed {target.slot}"
@@ -2020,6 +2097,8 @@ def load_fragment_item_fields(target, parts):
         target.locked = 0
         stat_parts = parts[4:]
 
+    if not math.isfinite(target.main_stat_value):
+        raise ValueError("Fragment stats must be finite numbers.")
     target.type_raw = target.slot.lower()
     target.rarity = None
     target.description = f"{target.set_name} set {target.slot.lower()} fragment."
@@ -2036,6 +2115,8 @@ def load_fragment_item_fields(target, parts):
             continue
         try:
             value = compact_number(stat_parts[offset + 1])
+            if not math.isfinite(value):
+                raise ValueError("Fragment stats must be finite numbers.")
         except (TypeError, ValueError):
             continue
         setattr(target, f"substat{index}", stat_name)
@@ -2043,7 +2124,9 @@ def load_fragment_item_fields(target, parts):
         index += 1
         if index > 3:
             break
-    return target
+    _clear_object(destination)
+    vars(destination).update(vars(target))
+    return destination
 
 
 def create_fragment(slot=None, main_stat=None, set_name=None, level=1):
@@ -2117,8 +2200,7 @@ def load_item(item_id, category="Weapons"):
 
 
     # prepare item data
-    base_dir = os.getcwd()
-    items_dir = os.path.join(base_dir, "Items")
+    items_dir = PROJECT_ROOT / "Items"
 
     # ─────────────────────────────────────────────
     # UNIVERSAL EQUIPPED LOADER (ID = 0)
@@ -2226,52 +2308,52 @@ def load_item(item_id, category="Weapons"):
 
         return
 
-    # ─────────────────────────────────────────────
-    # NORMAL ITEM LOADING
-    # ─────────────────────────────────────────────
-    path = os.path.join(
-        items_dir,
-        category,
-        f"item{item_id}.txt"
-    )
+    loaded = read_inventory_item(item_id, category)
+    target_name = {"Weapons": "item", "Bodywear": "armor", "Helmets": "head", "Fragments": "fragment"}[category]
+    target = globals()[target_name]
+    _reset_object(target, vars(loaded))
+    return target
 
-    with open(path, "r", encoding="utf-8") as f:
-        line = f.readline().strip()
 
-    parts = line.split(";;")
+def read_item_record(path):
+    """Read the gear fields and optional persistent ID without changing the item."""
+    with Path(path).open(encoding="utf-8") as source:
+        line = source.readline().rstrip("\r\n")
+        identity_line = source.readline().strip()
+    identity = identity_line.removeprefix("gear-id=")
+    return line, identity if identity_line.startswith("gear-id=") and re.fullmatch("[0-9a-f]{32}", identity) else None
 
-    # ───────────── WEAPONS ─────────────
+
+def read_inventory_item(item_id, category):
+    """Read a gear option without overwriting equipped runtime objects."""
+    path = PROJECT_ROOT / "Items" / category / f"item{item_id}.txt"
+    line, identity = read_item_record(path)
+    loaded = _parse_inventory_item(line.strip().split(";;"), category)
+    if identity:
+        loaded.gear_id = identity
+    return loaded
+
+
+def _parse_inventory_item(parts, category):
+    loaded = ItemData()
     if category == "Weapons":
-        _clear_object(item)
-
-        fields = [
-        "type_raw",
-        "rarity",
-        "name",
-        "level",
-        "atk",
-        "atkcrit",
-        "substat",
-        "substat_value",
-        "description",
-        "level_power",
-        "ability",
-        "locked",
-        "refine"
-    ]
+        fields = (
+            "type_raw", "rarity", "name", "level", "atk", "atkcrit", "substat",
+            "substat_value", "description", "level_power", "ability", "locked", "refine",
+        )
         for i, field in enumerate(fields):
-            setattr(item, field, parts[i] if i < len(parts) else None)
+            setattr(loaded, field, parts[i] if i < len(parts) else None)
 
         # Type conversions
-        item.level = clamp_item_level(item.level, "Weapons")
-        item.atk = int(item.atk)
-        item.atkcrit = float(item.atkcrit)
-        item.substat_value = int(item.substat_value)
-        item.level_power = float(item.level_power)
-        item.locked = int(item.locked)
-        item.refine = max(
+        loaded.level = clamp_item_level(loaded.level, "Weapons")
+        loaded.atk = int(loaded.atk)
+        loaded.atkcrit = float(loaded.atkcrit)
+        loaded.substat_value = int(loaded.substat_value)
+        loaded.level_power = float(loaded.level_power)
+        loaded.locked = int(loaded.locked)
+        loaded.refine = max(
             0,
-            min(WEAPON_REFINEMENT_MAX, int(item.refine or 0)),
+            min(WEAPON_REFINEMENT_MAX, int(loaded.refine or 0)),
         )
 
         type_map = {
@@ -2291,22 +2373,23 @@ def load_item(item_id, category="Weapons"):
             "flower": "🌹",
         }
 
-        item.type = type_map.get(item.type_raw, item.type_raw)
-        return item
+        loaded.type = type_map.get(loaded.type_raw, loaded.type_raw)
+        if not math.isfinite(loaded.atkcrit):
+            raise ValueError("Equipment stats must be finite numbers.")
+        get_scaled_equipment_stat(loaded, "atk")
+        return loaded
 
     # ───────────── HELMETS ─────────────
     elif category == "Helmets":
-        _clear_object(head)
-        return _load_armor_item_fields(head, parts, "Helmets")
+        return _load_armor_item_fields(loaded, parts, "Helmets")
 
     # ───────────── BODYWEAR ─────────────
     elif category == "Bodywear":
-        _clear_object(armor)
-        return _load_armor_item_fields(armor, parts, "Bodywear")
+        return _load_armor_item_fields(loaded, parts, "Bodywear")
 
     # ───────────── FRAGMENTS ─────────────
     elif category == "Fragments":
-        return load_fragment_item_fields(fragment, parts)
+        return load_fragment_item_fields(loaded, parts)
 
     else:
         raise ValueError(f"Unknown category: {category}")
@@ -2317,7 +2400,7 @@ def save_item(item_id, category="Weapons"):
 
     # prepare item data
     path = os.path.join(
-        os.getcwd(),
+        PROJECT_ROOT,
         "Items",
         category,
         f"item{item_id}.txt"
@@ -2359,23 +2442,37 @@ def save_item(item_id, category="Weapons"):
         raise ValueError(f"Unknown category: {category}")
 
     line = ";;".join(parts)
-
+    try:
+        _, identity = read_item_record(path)
+    except (FileNotFoundError, UnicodeError):
+        identity = None
+    if identity is not None:
+        line += f"\ngear-id={identity}"
     write_file(path, line)
 
 
 def get_scaled_equipment_stat(target, base_stat, level=None):
-    base = float(getattr(target, base_stat, 0))
-    if level is None:
-        level = int(getattr(target, "level", 0))
-    else:
-        level = int(level)
-    growth = float(getattr(target, "level_power", 0))
-
-    return round(base * ((1 + growth) ** level))
+    try:
+        base = float(getattr(target, base_stat, 0))
+        level = int(getattr(target, "level", 0) if level is None else level)
+        growth = float(getattr(target, "level_power", 0))
+        if not math.isfinite(base) or not math.isfinite(growth):
+            raise ValueError("Equipment stats must be finite numbers.")
+        scaled = base * ((1 + growth) ** level)
+        if not isinstance(scaled, (int, float)) or not math.isfinite(scaled):
+            raise ValueError("Equipment growth exceeds the supported stat range.")
+        return round(scaled)
+    except (OverflowError, TypeError) as error:
+        raise ValueError("Equipment growth exceeds the supported stat range.") from error
 
 
 def get_base_equipment_stat(scaled_value, level, level_power):
-    growth = (1 + float(level_power)) ** max(0, int(level))
+    if not math.isfinite(float(scaled_value)) or not math.isfinite(float(level_power)):
+        raise ValueError("Equipment stats must be finite numbers.")
+    try:
+        growth = (1 + float(level_power)) ** max(0, int(level))
+    except OverflowError as error:
+        raise ValueError("Equipment growth exceeds the supported stat range.") from error
     if not growth:
         return float(scaled_value)
     return round(float(scaled_value) / growth, 6)
@@ -2428,7 +2525,7 @@ def fragment_stat_icon(stat_name):
     }.get(normalize_fragment_stat(stat_name), "•")
 
 
-def get_fragment_bonuses():
+def get_fragment_bonuses(fragments=None, *, include_sets=True):
     bonuses = {
         "atk_flat": 0,
         "atk_percent": 0,
@@ -2452,11 +2549,9 @@ def get_fragment_bonuses():
         "Crit Rate": "crit_rate",
         "Crit Damage": "crit_damage",
     }
-    equipped = [
-        FRAGMENT_EQUIPPED_OBJECTS[slot]
-        for slot in FRAGMENT_SLOTS
-        if getattr(FRAGMENT_EQUIPPED_OBJECTS[slot], "name", None)
-    ]
+    if fragments is None:
+        fragments = FRAGMENT_EQUIPPED_OBJECTS.values()
+    equipped = [piece for piece in fragments if getattr(piece, "name", None)]
     for equipped_fragment in equipped:
         main_key = stat_keys.get(normalize_fragment_stat(equipped_fragment.main_stat))
         if main_key:
@@ -2480,7 +2575,7 @@ def get_fragment_bonuses():
             set_counts[set_name] = set_counts.get(set_name, 0) + 1
     active_sets = []
     active_set_details = []
-    for set_name, count in set_counts.items():
+    for set_name, count in set_counts.items() if include_sets else ():
         for pieces in (2, 3):
             if count >= pieces:
                 label = f"{set_name} {pieces}pc"
@@ -2537,6 +2632,13 @@ def inv_active_paths(category):
         return [fragment_slot_path(slot) for slot in FRAGMENT_SLOTS]
     path = inv_active_path(category)
     return [path] if path else []
+
+
+def inventory_item_is_protected(item_id, category):
+    return getattr(setting, "protect_equipped_gear", True) and any(
+        str(read(path, default="none")).strip() == str(item_id)
+        for path in inv_active_paths(category)
+    )
 
 
 def inv_item_number_marker(category, item_id, item_obj):
@@ -2801,7 +2903,10 @@ def remove_inventory_item(item_id, category, length):
         except (TypeError, ValueError):
             equipped_ids[equipped_path] = None
 
-    target = os.path.join("Items", category, f"item{item_id}.txt")
+    if getattr(setting, "protect_equipped_gear", True) and item_id in equipped_ids.values():
+        return False
+
+    target = os.path.join(PROJECT_ROOT, "Items", category, f"item{item_id}.txt")
     if not os.path.exists(target):
         return False
     backup_before_write(PROJECT_ROOT, target, "", setting.backup_count)
@@ -2809,8 +2914,8 @@ def remove_inventory_item(item_id, category, length):
 
     # move the remaining files down
     for i in range(item_id + 1, length + 1):
-        src = os.path.join("Items", category, f"item{i}.txt")
-        dst = os.path.join("Items", category, f"item{i - 1}.txt")
+        src = os.path.join(PROJECT_ROOT, "Items", category, f"item{i}.txt")
+        dst = os.path.join(PROJECT_ROOT, "Items", category, f"item{i - 1}.txt")
         if os.path.exists(src):
             shutil.move(src, dst)
 
@@ -2830,7 +2935,7 @@ def duplicate_inventory_item(item_id, category, length):
     # add a copy after this item, update equipped item numbers too
 
 
-    source = os.path.join("Items", category, f"item{item_id}.txt")
+    source = os.path.join(PROJECT_ROOT, "Items", category, f"item{item_id}.txt")
     if not os.path.exists(source):
         return False
 
@@ -2846,11 +2951,19 @@ def duplicate_inventory_item(item_id, category, length):
 
     # move files up, start at the end so nothing gets overwritten
     for i in range(length, item_id, -1):
-        src = os.path.join("Items", category, f"item{i}.txt")
-        dst = os.path.join("Items", category, f"item{i + 1}.txt")
+        src = os.path.join(PROJECT_ROOT, "Items", category, f"item{i}.txt")
+        dst = os.path.join(PROJECT_ROOT, "Items", category, f"item{i + 1}.txt")
         if os.path.exists(src):
             shutil.move(src, dst)
-    shutil.copy(source, os.path.join("Items", category, f"item{item_id + 1}.txt"))
+    destination = os.path.join(PROJECT_ROOT, "Items", category, f"item{item_id + 1}.txt")
+    try:
+        record, identity = read_item_record(source)
+    except UnicodeError:
+        identity = None
+    if identity is None:
+        shutil.copy(source, destination)
+    else:
+        write_file(destination, record)
 
     # update equipped item numbers
     for equipped_path, equipped_id in equipped_ids.items():
@@ -2895,122 +3008,86 @@ def effective_def(totaldef):
     return min(eff, 75)
 
 
-def refresh_player_core_stats(reload_equipment=True):
-
-
-    # prepare player stats
-    if reload_equipment:
-        load_item(0)
-
-    level = int(player.level)
+def calculate_character_stats(level, weapon, body, helmet, fragment_bonuses):
+    """Calculate equipped or proposed stats without changing the live player."""
+    level = int(level)
     base_hp = round(50 + (level - 1) * 20 + ((level - 1) * (level + 2)) / 4)
     base_atk = level * 10
     base_def = round(level * 0.3, 1)
+    weapon_atk = get_actual_atk(weapon)
+    armor_def = get_actual_defense(body) if getattr(body, "name", None) else 0
+    helmet_def = get_actual_defense(helmet) if getattr(helmet, "name", None) else 0
+    substat = getattr(weapon, "substat", None)
+    substat_value = getattr(weapon, "substat_value", 0)
+    bonuses = fragment_bonuses
 
-    item.actual_atk = get_actual_atk()
-    fragment_bonuses = get_fragment_bonuses()
-    player.fragment_bonuses = fragment_bonuses
-
-    damage_before_weapon = round(
-        (base_atk + fragment_bonuses["atk_flat"])
-        * (1 + fragment_bonuses["atk_percent"] / 100)
-    )
-    total_dmg = damage_before_weapon + item.actual_atk
-    damage_without_fragments = base_atk + item.actual_atk
-
-    raw_def = base_def
-    if getattr(item, "substat", None) == "Defence":
-        raw_def += item.substat_value
-    if getattr(armor, "name", None):
-        armor.actual_defense = get_actual_defense(armor)
-        raw_def += armor.actual_defense
-    if getattr(head, "name", None):
-        head.actual_defense = get_actual_defense(head)
-        raw_def += head.actual_defense
-
-    defense_without_fragments = effective_def(raw_def)
-    raw_def = (
-        raw_def + fragment_bonuses["def_flat"]
-    ) * (1 + fragment_bonuses["def_percent"] / 100)
-
-    hp_without_fragments = base_hp
-    if getattr(item, "substat", None) == "Health":
-        hp_without_fragments += item.substat_value
-    total_hp = round(
-        (hp_without_fragments + fragment_bonuses["hp_flat"])
-        * (1 + fragment_bonuses["hp_percent"] / 100)
-    )
-
-    player.total_dmg = total_dmg
-    player.total_def = effective_def(raw_def)
-    player.total_hp = total_hp
-    player.bonus_atk = player.total_dmg - base_atk - item.actual_atk
-    player.bonus_def = round(
-        player.total_def - effective_def(base_def),
-        1,
-    )
-    player.bonus_hp = player.total_hp - base_hp
-    player.fragment_atk_bonus = player.total_dmg - damage_without_fragments
-    player.fragment_def_bonus = round(
-        player.total_def - defense_without_fragments,
-        1,
-    )
-    player.fragment_hp_bonus = player.total_hp - hp_without_fragments
-    player.damage_taken_multiplier = max(
-        0,
-        1 + fragment_bonuses["damage_taken_percent"] / 100,
-    )
-    player.healing_received_multiplier = max(
-        0,
-        1 + fragment_bonuses["healing_received_percent"] / 100,
-    )
-    player.crit_damage = (
-        float(getattr(item, "atkcrit", 0))
-        + fragment_bonuses["crit_damage"]
-    )
-    refresh_player_secondary_stats()
+    damage = round((base_atk + bonuses["atk_flat"]) * (1 + bonuses["atk_percent"] / 100)) + weapon_atk
+    raw_def_before_fragments = base_def + (substat_value if substat == "Defence" else 0)
+    raw_def_before_fragments += armor_def + helmet_def
+    raw_def = (raw_def_before_fragments + bonuses["def_flat"]) * (1 + bonuses["def_percent"] / 100)
+    hp_before_fragments = base_hp + (substat_value if substat == "Health" else 0)
+    health = round((hp_before_fragments + bonuses["hp_flat"]) * (1 + bonuses["hp_percent"] / 100))
     return {
-        "base_hp": base_hp,
-        "base_atk": base_atk,
-        "base_def": base_def,
-        "total_dmg": player.total_dmg,
-        "total_def": player.total_def,
-        "total_hp": player.total_hp,
-        "fragment_bonuses": fragment_bonuses,
+        "base_hp": base_hp, "base_atk": base_atk, "base_def": base_def,
+        "weapon_atk": weapon_atk, "armor_def": armor_def, "helmet_def": helmet_def,
+        "total_dmg": damage, "total_def": effective_def(raw_def), "total_hp": health,
+        "raw_def": raw_def,
+        "fragment_atk_bonus": damage - base_atk - weapon_atk,
+        "fragment_def_bonus": round(effective_def(raw_def) - effective_def(raw_def_before_fragments), 1),
+        "fragment_hp_bonus": health - hp_before_fragments,
+        "crit_damage": float(getattr(weapon, "atkcrit", 0)) + bonuses["crit_damage"],
+        **character_secondary_stats(level, weapon, bonuses),
     }
 
 
+def character_secondary_stats(level, weapon, bonuses):
+    substat = getattr(weapon, "substat", None)
+    substat_value = getattr(weapon, "substat_value", 0)
+    weapon_crit = substat_value if substat == "Crit Rate" else 0
+    weapon_speed = substat_value if substat == "Speed" else 0
+    level_speed = (level // 10) * 5 + sum(level >= breakpoint for breakpoint in (20, 40, 60, 80, 100))
+    return {
+        "crit_rate": 15 + weapon_crit + level // 10 + bonuses["crit_rate"],
+        "speed": 100 + weapon_speed + level_speed + bonuses["speed"],
+        "fragment_crit_rate_bonus": bonuses["crit_rate"],
+        "fragment_speed_bonus": bonuses["speed"],
+        "fragment_crit_damage_bonus": bonuses["crit_damage"],
+    }
+
+
+def refresh_player_core_stats(reload_equipment=True):
+    if reload_equipment:
+        load_item(0)
+
+    bonuses = get_fragment_bonuses()
+    stats = calculate_character_stats(player.level, item, armor, head, bonuses)
+    item.actual_atk = stats["weapon_atk"]
+    if getattr(armor, "name", None):
+        armor.actual_defense = stats["armor_def"]
+    if getattr(head, "name", None):
+        head.actual_defense = stats["helmet_def"]
+    runtime_fields = (
+        "total_dmg", "total_def", "total_hp", "crit_damage", "crit_rate", "speed",
+        "fragment_atk_bonus", "fragment_def_bonus", "fragment_hp_bonus",
+        "fragment_crit_rate_bonus", "fragment_crit_damage_bonus", "fragment_speed_bonus",
+    )
+    for key in runtime_fields:
+        setattr(player, key, stats[key])
+    player.fragment_bonuses = bonuses
+    player.bonus_atk = stats["fragment_atk_bonus"]
+    player.bonus_def = round(stats["total_def"] - effective_def(stats["base_def"]), 1)
+    player.bonus_hp = stats["total_hp"] - stats["base_hp"]
+    player.damage_taken_multiplier = max(0, 1 + bonuses["damage_taken_percent"] / 100)
+    player.healing_received_multiplier = max(0, 1 + bonuses["healing_received_percent"] / 100)
+    return {**stats, "fragment_bonuses": bonuses}
+
+
 def refresh_player_secondary_stats():
-
-
     bonuses = getattr(player, "fragment_bonuses", None)
     if bonuses is None:
         bonuses = get_fragment_bonuses()
-
-    weapon_crit_rate = (
-        getattr(item, "substat_value", 0)
-        if getattr(item, "substat", None) == "Crit Rate"
-        else 0
-    )
-    crit_without_fragments = (
-        15 + weapon_crit_rate + (int(player.level) // 10)
-    )
-    player.fragment_crit_rate_bonus = bonuses["crit_rate"]
-    player.crit_rate = crit_without_fragments + bonuses["crit_rate"]
-
-    weapon_speed = (
-        getattr(item, "substat_value", 0)
-        if getattr(item, "substat", None) == "Speed"
-        else 0
-    )
-    level_speed = (int(player.level) // 10) * 5
-    level_speed += sum(
-        int(player.level) >= breakpoint
-        for breakpoint in (20, 40, 60, 80, 100)
-    )
-    player.fragment_speed_bonus = bonuses["speed"]
-    player.speed = 100 + weapon_speed + level_speed + bonuses["speed"]
-    player.fragment_crit_damage_bonus = bonuses["crit_damage"]
+    for key, value in character_secondary_stats(int(player.level), item, bonuses).items():
+        setattr(player, key, value)
 
 
 # Audio command sender and helper lifecycle
@@ -3113,8 +3190,8 @@ def _stop_sound_process():
 
 def sound(cmd, channel="sound", pan=0.0, wait=False):
     navigation_sounds = {"switch", "woosh", "setting_battles", "settings_graphics",
-                         "settings_music", "setting_keybinds", "setting_accessibility"}
-    if (channel == "sound" and not getattr(setting, "menu_feedback_sounds", True)
+                         "settings_music", "setting_keybinds", "setting_accessibility", "setting_inventory"}
+    if (channel == "sound" and not getattr(globals().get("setting"), "menu_feedback_sounds", True)
             and (str(cmd).partition(" ")[0] in navigation_sounds or str(cmd).startswith("map_"))):
         return
     if channel not in ("sound", "ambient", "sfx", "dialogue", "music"): # set your type!
@@ -3142,6 +3219,9 @@ def sound(cmd, channel="sound", pan=0.0, wait=False):
                 if ready_path.exists():
                     status = json.loads(ready_path.read_text())
                     return time.monotonic() if status.get("ready") else None
+                process = globals().get("sound_process")
+                if process is not None and process.poll() is not None:
+                    return None
                 time.sleep(0.005)
         finally:
             ready_path.unlink(missing_ok=True)
@@ -3149,7 +3229,7 @@ def sound(cmd, channel="sound", pan=0.0, wait=False):
 
 
 def start_sound_process():
-    """Start the existing audio helper after runtime initialization."""
+    """Start audio before save/profile loading; safe to call again later."""
     global _windows_sound_job, sound_process
 
     import atexit
@@ -3182,7 +3262,13 @@ def initialize():
 
     if _initialized:
         return
+    from Scripts.sort import recover_inventory_sorts
+
+    from Scripts.character_equipment import recover_equipment_change
+
     os.chdir(PROJECT_ROOT)
+    recover_equipment_change(PROJECT_ROOT)
+    recover_inventory_sorts(PROJECT_ROOT / "Items")
     profiles = ProfileStore(PROJECT_ROOT)
     TITLE = f"Battles of Bench - {VERSION_LABEL}"
     if hasattr(sys.stdout, "reconfigure"):

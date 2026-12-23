@@ -1,1 +1,0 @@
-sword;;03;;Quickening Blade;;25;;410;;47.5;;None;;0;;Quickening expedition weapon.;;0.04;;Quickening;;0;;3

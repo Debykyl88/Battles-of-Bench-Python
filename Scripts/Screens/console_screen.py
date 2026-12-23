@@ -5,6 +5,8 @@ import ast
 import difflib
 from contextlib import contextmanager
 import math
+import random
+import textwrap
 import json
 import shlex
 import os
@@ -116,6 +118,27 @@ ITEM_FIELDS = {
     "Helmets": ["type_raw", "rarity", "name", "level", "defense", "description", "ability", "locked", "level_power"],
     "Fragments": ["name", "level", "main_stat", "main_stat_value", "set_name", "locked"],
 }
+ITEM_FIELD_DESCRIPTIONS = {
+    "type_raw": "Saved item type code.",
+    "rarity": "Rarity code, e.g. 08, 02, 03, 0d or 0e.",
+    "name": "Display name; quote names containing spaces.",
+    "level": "Item level, within this item's level limit.",
+    "atk": "Base attack before level growth.",
+    "atkcrit": "Critical-hit stat saved on this item.",
+    "defense": "Base defense before level growth.",
+    "substat": "Secondary stat name.",
+    "substat_value": "Amount granted by the secondary stat.",
+    "description": "Item description; quote text containing spaces.",
+    "level_power": "Stat growth rate per item level.",
+    "ability": "Saved item ability text.",
+    "locked": "1 locks the item; 0 unlocks it.",
+    "refine": "Weapon refinement rank.",
+    "main_stat": "Fragment's main stat name.",
+    "main_stat_value": "Amount granted by the fragment's main stat.",
+    "set_name": "Fragment set used for set bonuses.",
+}
+
+
 TOOL_EXAMPLES = {
     "name": ['name /s "Bence"  Rename this player (2-15 printable characters).', 'name /g          Read the name. Quote names containing spaces.'],
     "equip": ["equip /w 12      Equip weapon 12; normal player-level requirements apply.", "equip /w /r      Unequip your weapon.", "equip /g         List all six slots.", "/w weapon · /h helmet · /a armor · /b bracelet · /n necklace · /i ring"],
@@ -124,7 +147,7 @@ TOOL_EXAMPLES = {
     "setting": ["setting /g                    List editable settings and current values.", "setting /s music 5            Set music to 50%.", "setting /s reduce_motion on   Enable Reduce motion.", 'setting /s profile_menu_theme "Night"', "setting /r music              Restore its default. Locked controls stay locked."],
     "bind": ["bind /g                 List actions and keys.", "bind /s attack space    Bind primary attack to Space.", "bind /r attack          Restore its default.", "Reserved keys and conflicts follow the same rules as Settings."],
     "profile": ["profile /l       List profiles; * marks the current one.", "profile /s 2     Switch to occupied slot 2, retaining the outgoing save.", "Player values and equipment reload immediately; the console stays open."],
-    "backup": ['backup /c                  Create or list manual backups.', 'backup /c "Before edits"   Give the backup a label.', "backup /g                  List manual backup filenames."],
+    "backup": ['backup /c                  Create a manual backup.', 'backup /c "Before edits"   Give the backup a label.', "backup /g                  List manual backup filenames."],
 }
 
 
@@ -475,7 +498,7 @@ def read_console_item(slot, item_id=None):
     path = api.PROJECT_ROOT / "Items" / category / f"item{int(item_id)}.txt"
     if not path.is_file():
         raise ValueError(f"{label} item {item_id} does not exist.")
-    parts = path.read_text(encoding="utf-8").strip().split(";;")
+    parts = api.read_item_record(path)[0].strip().split(";;")
     obj = SimpleNamespace()
     if category == "Weapons":
         if len(parts) < 11:
@@ -492,6 +515,10 @@ def read_console_item(slot, item_id=None):
             raise ValueError(f"This fragment belongs in the {obj.slot.lower()} slot.")
     else:
         api._load_armor_item_fields(obj, parts, category)
+    if category == "Weapons":
+        if not math.isfinite(obj.atkcrit):
+            raise ValueError("Equipment stats must be finite numbers.")
+        api.get_scaled_equipment_stat(obj, "atk")
     return int(item_id), obj
 
 
@@ -687,6 +714,7 @@ def analyze_tool_command(result, player):
                         raise ValueError("Unknown fragment set.")
                     if field == "main_stat" and value not in api.FRAGMENT_MAIN_STATS:
                         raise ValueError("Unknown fragment main stat.")
+                    result["previous_value"] = getattr(obj, field)
                     setattr(obj, field, value)
                     if field in ("level", "atk", "defense", "level_power") and category != "Fragments":
                         base = getattr(obj, "atk", getattr(obj, "defense", 0))
@@ -895,7 +923,7 @@ def execute_tool_command(analysis, player):
                     store.activate(analysis["prepared"])
                     saved = True
                     player.load()
-                    player.name = api.read("General/playername", default="Player")
+                    player.name = api.read_text("General/playername", default="Player")
                     api.setting.inventory_last_selections.clear()
                     api.game.expedition = None
                     api.refresh_player_core_stats()
@@ -1013,7 +1041,10 @@ def tool_command_suggestions(text, cursor):
         category = GEAR_SLOTS[slot][1]
         if len(args) == 0 and "/g" not in used:
             for field in ITEM_FIELDS[category]:
-                value_options[field] = "Saved item field"
+                if getattr(vars(api).get("setting"), "console_field_descriptions", True):
+                    value_options[field] = ITEM_FIELD_DESCRIPTIONS[field]
+                else:
+                    value_options[field] = "Saved item field"
         elif len(args) == 1:
             try:
                 _, obj = read_console_item(slot)
@@ -1468,10 +1499,10 @@ def _console_suggestions(text, cursor=None):
         completed = text[:start] + candidate + separator + tail
         description = FLAGS.get(candidate)
         candidate_command = normalize_command_name(candidate)
-        if candidate_command in COMMANDS:
-            description = COMMANDS[candidate_command][0]
-        elif candidate.lstrip("/") == "xp /lu":
+        if candidate.lstrip("/") in ("xp /lu", "levelup"):
             description = FLAGS["/lu"]
+        elif candidate_command in COMMANDS:
+            description = COMMANDS[candidate_command][0]
         suggestions.append({"word": candidate, "text": completed,
                             "cursor": start + len(candidate) + len(separator), "description": description})
     return suggestions
@@ -1600,6 +1631,24 @@ def console_suggestions(text, cursor=None):
     return suggestions
 
 
+def _console_help_words(lines, command):
+    from Scripts import functions as api
+
+    setting = vars(api).get("setting")
+    if getattr(setting, "console_autocomplete_type", "Slashes") == "Words":
+        lines = [re.sub(r"(?<![\w/])(/[a-z?]+)(?![\w/])",
+                        lambda match: completion_word(match.group(), command), line)
+                 for line in lines]
+    if not getattr(setting, "console_wrap_help", True):
+        return lines
+    width = max(10, shutil.get_terminal_size(fallback=(126, 36)).columns - 9)
+    wrapped = lines[:1]
+    for line in lines[1:]:
+        wrapped.extend(textwrap.wrap(line, width=width, subsequent_indent="    ",
+                                     replace_whitespace=False, break_on_hyphens=False) or [""])
+    return wrapped
+
+
 def console_help(command=None):
     lines = []
     if command is None or command == "help":
@@ -1607,7 +1656,7 @@ def console_help(command=None):
         lines.append("Wrap math in [] to evaluate it, e.g. [player.level*2] or [%level%*2].")
         for name, info in COMMANDS.items():
             lines.append(f"  {name:<9} {info[0]}")
-        return lines
+        return _console_help_words(lines, command)
     info = COMMANDS[command]
     lines = [f"{command} · {info[0]}", "Syntax: " + info[1], ""]
     if command in TOOL_EXAMPLES:
@@ -1633,11 +1682,12 @@ def console_help(command=None):
         lines += [f"{command} /s 100   Set to 100; {command} 100 also works.",
                   f"{command} /a 10    Add 10.", f"{command} /d 10    Deduct 10; the result cannot be negative.",
                   f"{command} /r       Reset to zero.", f"{command} /g       Show the current value."]
-    return lines
+    return _console_help_words(lines, command)
 
 
-def execute_console_command(text, player, history=()):
-    analysis = analyze_command(text, player)
+def execute_console_command(text, player, history=(), *, analysis=None):
+    if analysis is None:
+        analysis = analyze_command(text, player)
     result = {"ok": False, "lines": [], "exit": False, "clear": False}
     if analysis["status"] != "valid":
         if analysis["command"]:
@@ -1679,7 +1729,7 @@ def execute_console_command(text, player, history=()):
         if updates:
             if "level" in updates:
                 needed = 25
-                for previous_level in range(2, updates["level"]):
+                for previous_level in range(2, min(updates["level"] + 1, CHARACTER_MAX_LEVEL)):
                     needed = round(needed + 15 + previous_level / 4)
                 updates["xpneeded"] = needed
             before = vars(player).copy()
@@ -1729,7 +1779,26 @@ def execute_console_command(text, player, history=()):
 
 
 
-def console_files(player, include_backups=False):
+def _console_file_scope(analysis):
+    from Scripts import functions as api
+    command = analysis["command"]
+    if command not in TOOL_COMMANDS:
+        return ("Player",)
+    if command == "name":
+        return ("General/playername.txt", f"Profiles/slot-{api.profiles.active}.zip")
+    if command in ("equip", "item"):
+        return ("Items",)
+    if command == "fragment":
+        return ("Items/Fragments",)
+    if command in ("setting", "bind"):
+        return ("Settings",)
+    if command == "backup":
+        return ("Settings/Backups",)
+    # Profile switching can replace the complete working save and slot archives.
+    return None
+
+
+def console_files(player, include_backups=False, *, scope=None, reuse=None, stamps=None):
     from Scripts import functions as api
     from pathlib import Path
     player_path = getattr(player, "_path", None)
@@ -1739,55 +1808,95 @@ def console_files(player, include_backups=False):
     if Path(player_path).resolve() != root / "Player" / "data.txt":
         return {}
     files = {}
-    for folder in ("Player", "Items", "Settings", "Profiles"):
-        for path in (root / folder).rglob("*"):
-            if not path.is_file() or path.is_symlink():
-                continue
-            relative = path.relative_to(root)
-            if folder == "Settings" and "Backups" in relative.parts:
-                if not include_backups or not path.name.startswith("manual-"):
-                    continue
-            if folder == "Profiles" and "Deleted" in relative.parts:
-                continue
-            if path.suffix not in (".txt", ".json", ".zip"):
-                continue
-            files[relative] = (path.read_bytes(), path.stat().st_mode & 0o777)
-    name = root / "General" / "playername.txt"
-    if name.is_file() and not name.is_symlink():
-        files[name.relative_to(root)] = (name.read_bytes(), name.stat().st_mode & 0o777)
+    paths = []
+    for relative in scope if scope is not None else ("Player", "Items", "Settings", "Profiles", "General/playername.txt"):
+        path = root / relative
+        if path.is_symlink():
+            continue
+        if path.is_file():
+            paths.append(path)
+        elif path.is_dir():
+            for directory, folders, names in os.walk(path, followlinks=False):
+                folders[:] = [name for name in folders if not (Path(directory) / name).is_symlink()
+                              and name != "Deleted" and (name != "Backups" or include_backups)]
+                paths.extend(Path(directory) / name for name in names)
+    for path in paths:
+        relative = path.relative_to(root)
+        if path.is_symlink() or not path.is_file() or path.suffix not in (".txt", ".json", ".zip"):
+            continue
+        if "Backups" in relative.parts and (not include_backups or not path.name.startswith("manual-")):
+            continue
+        stat = path.stat()
+        stamp = (stat.st_dev, stat.st_ino, stat.st_size, stat.st_mtime_ns, stat.st_ctime_ns, stat.st_mode)
+        if reuse is not None and relative in reuse and stamps is not None and stamps.get(relative) == stamp:
+            files[relative] = reuse[relative]
+        else:
+            files[relative] = (path.read_bytes(), stat.st_mode & 0o777)
+        if stamps is not None:
+            stamps[relative] = stamp
     return files
+
+
+def _console_restore_file(path, content):
+    """Restore one undo entry atomically, including its original permissions."""
+    import tempfile
+    from pathlib import Path
+    if content is None:
+        path.unlink(missing_ok=True)
+        return
+    temporary = None
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        with tempfile.NamedTemporaryFile(dir=path.parent, delete=False) as stream:
+            temporary = Path(stream.name)
+            stream.write(content[0])
+        os.chmod(temporary, content[1])
+        temporary.replace(path)
+    finally:
+        if temporary is not None:
+            temporary.unlink(missing_ok=True)
+
+
+def _console_runtime_snapshot(player):
+    from copy import deepcopy
+    from Scripts import functions as api
+    snapshots = [(player, deepcopy(vars(player)))]
+    seen = {id(player)}
+    for name in ("setting", "bind", "profiles", "game", "item", "armor", "head", "fragment",
+                 "fragment_bracelet", "fragment_necklace", "fragment_ring"):
+        obj = vars(api).get(name)
+        if obj is not None and id(obj) not in seen:
+            seen.add(id(obj))
+            # Keep references to the settings owner and current expedition intact.
+            values = vars(obj).copy() if name in ("bind", "game") else deepcopy(vars(obj))
+            snapshots.append((obj, values))
+    return snapshots
 
 
 def run_console_edit(command, player, history, undo_stack):
     from Scripts import functions as api
     from pathlib import Path
-    import tempfile
     analysis = analyze_command(command, player)
     if analysis["status"] == "valid" and analysis["action"] == "undo":
         if not undo_stack:
             return {"ok": False, "lines": ["There is no console edit to undo."], "exit": False, "clear": False}
         previous, current, old_player, session = undo_stack[-1]
         root = api.PROJECT_ROOT.resolve()
-        for relative, expected in current.items():
-            path = root / relative
-            if path.is_symlink():
-                return {"ok": False, "lines": [f"Cannot undo: {relative} is a symlink."], "exit": False, "clear": False}
-            actual = (path.read_bytes(), path.stat().st_mode & 0o777) if path.is_file() else None
-            if actual != expected:
-                return {"ok": False, "lines": [f"Cannot undo: {relative} changed since the command."], "exit": False, "clear": False}
+        try:
+            for relative, expected in current.items():
+                path = root / relative
+                if path.is_symlink():
+                    return {"ok": False, "lines": [f"Cannot undo: {relative} is a symlink."], "exit": False, "clear": False}
+                actual = (path.read_bytes(), path.stat().st_mode & 0o777) if path.is_file() else None
+                if actual != expected:
+                    return {"ok": False, "lines": [f"Cannot undo: {relative} changed since the command."], "exit": False, "clear": False}
+        except OSError as error:
+            return {"ok": False, "lines": [f"Cannot verify undo files: {error}"], "exit": False, "clear": False}
+        runtime = _console_runtime_snapshot(player)
         restored = []
         try:
             for relative, content in previous.items():
-                path = root / relative
-                if content is None:
-                    path.unlink(missing_ok=True)
-                else:
-                    path.parent.mkdir(parents=True, exist_ok=True)
-                    with tempfile.NamedTemporaryFile(dir=path.parent, delete=False) as stream:
-                        temporary = Path(stream.name)
-                        stream.write(content[0])
-                    os.chmod(temporary, content[1])
-                    temporary.replace(path)
+                _console_restore_file(root / relative, content)
                 restored.append(relative)
             if getattr(player, "_path", None):
                 player.load()
@@ -1810,24 +1919,27 @@ def run_console_edit(command, player, history, undo_stack):
                 for name, value in old_player.items():
                     setattr(player, name, value)
                 player.save()
-        except (OSError, ValueError, KeyError, AttributeError) as error:
+        except (OSError, ValueError, TypeError, KeyError, AttributeError, OverflowError) as error:
+            rollback_errors = []
             for relative in restored:
-                path = root / relative
-                content = current[relative]
-                if content is None:
-                    path.unlink(missing_ok=True)
-                else:
-                    path.parent.mkdir(parents=True, exist_ok=True)
-                    path.write_bytes(content[0])
-                    os.chmod(path, content[1])
-            return {"ok": False, "lines": [f"Undo failed: {error}"], "exit": False, "clear": False}
+                try:
+                    _console_restore_file(root / relative, current[relative])
+                except OSError as rollback_error:
+                    rollback_errors.append(f"{relative}: {rollback_error}")
+            for obj, values in runtime:
+                vars(obj).clear()
+                vars(obj).update(values)
+            details = "; rollback incomplete: " + "; ".join(rollback_errors) if rollback_errors else ""
+            return {"ok": False, "lines": [f"Undo failed: {error}{details}"], "exit": False, "clear": False}
         undo_stack.pop()
         return {"ok": True, "lines": ["Undid the latest edit."], "exit": False, "clear": False}
     mutating = analysis["status"] == "valid" and (bool(analysis.get("updates")) or
         analysis["command"] in TOOL_COMMANDS and analysis["action"] in ("/s", "/r", "/a", "/c"))
     try:
         include_backups = analysis["command"] == "backup"
-        before = console_files(player, include_backups) if mutating else {}
+        scope = _console_file_scope(analysis) if mutating else None
+        stamps = {}
+        before = console_files(player, include_backups, scope=scope, stamps=stamps) if mutating else {}
     except OSError as error:
         return {"ok": False, "lines": [f"Cannot prepare undo: {error}"], "exit": False, "clear": False}
     fields = getattr(player, "_persistent_fields", {})
@@ -1841,10 +1953,10 @@ def run_console_edit(command, player, history, undo_stack):
         if owner is not None and game is not None:
             session = {"inventory_selections": dict(owner.inventory_last_selections),
                        "expedition": getattr(game, "expedition", None)}
-    result = execute_console_command(command, player, history)
+    result = execute_console_command(command, player, history, analysis=analysis)
     if mutating and result["ok"]:
         try:
-            after = console_files(player, include_backups)
+            after = console_files(player, include_backups, scope=scope, reuse=before, stamps=stamps)
         except OSError as error:
             undo_stack.clear()
             result["lines"].append(f"Saved, but undo is unavailable: {error}")
@@ -1897,7 +2009,11 @@ def format_console_result(command, result):
             general_help = False
         lines.append(f"{xlorange}{bold}{title}{reset}")
         if detail:
-            lines.append(f"{xf}    {detail}{reset}")
+            from Scripts import functions as api
+            setting = vars(api).get("setting")
+            width = max(10, shutil.get_terminal_size(fallback=(126, 36)).columns - 5)
+            details = textwrap.wrap(detail, width=width, break_on_hyphens=False) if getattr(setting, "console_wrap_help", True) else [detail]
+            lines.extend(f"{xf}    {part}{reset}" for part in details)
         for line in body:
             if not line:
                 continue
@@ -1993,8 +2109,140 @@ def console_terminal_cursor():
             cursor(False)
 
 
+def console_result_sound(result):
+    from Scripts import functions as api
+
+    if not getattr(vars(api).get("setting"), "console_feedback_sounds", False):
+        return
+    api.sound(random.choice(("equip_1", "equip_2", "equip_3")) if result["ok"] else "error2")
+
+
+def console_edit_preview(analysis, player):
+    from Scripts import functions as api
+
+    if analysis["status"] != "valid":
+        return []
+    changes = [(field, getattr(player, field), value)
+               for field, value in analysis.get("updates", {}).items()]
+    command, action = analysis["command"], analysis["action"]
+    field = analysis.get("field")
+    if command == "name" and action == "/s":
+        changes.append(("name", getattr(player, "name", "Player"), analysis["prepared"]))
+    elif command in ("setting", "bind") and action in ("/s", "/r") and field:
+        owner = vars(api).get("setting")
+        if owner is not None:
+            changes.append((field, getattr(owner, field), analysis["prepared"]))
+    elif command == "item" and action == "/s":
+        changes.append((field, analysis["previous_value"], analysis["prepared"]))
+    elif command == "equip" and action in ("/s", "/r") and analysis.get("slot"):
+        slot = analysis["slot"]
+        path = api.PROJECT_ROOT / "Items" / GEAR_SLOTS[slot][2]
+        try:
+            current = path.read_text(encoding="utf-8").strip() if path.exists() else "none"
+            proposed = analysis["item_id"] if action == "/s" else "none"
+            changes.append((GEAR_SLOTS[slot][0].lower(), current, proposed))
+        except OSError:
+            pass
+    elif command == "profile" and action == "/s":
+        store = vars(api).get("profiles")
+        if store is not None:
+            changes.append(("profile slot", store.active, analysis["prepared"]))
+    elif command == "fragment" and action == "/a":
+        count = sum(1 for _ in (api.PROJECT_ROOT / "Items" / "Fragments").glob("item*.txt"))
+        changes.append(("fragments", count, count + analysis["prepared"]))
+    elif command == "backup" and action == "/c":
+        changes.append(("manual backup", "—", analysis["prepared"] or "new backup"))
+    return changes
+
+
+def console_history_matches(history, query):
+    return [command for command in dict.fromkeys(reversed(history))
+            if query.casefold() in command.casefold()]
+
+
+@contextmanager
+def console_history_keys():
+    from Scripts import console_input
+
+    previous = console_input._posix_ctrl_h_enabled
+    console_input._posix_ctrl_h_enabled = True
+    try:
+        yield
+    finally:
+        console_input._posix_ctrl_h_enabled = previous
+
+
+def _console_syntax_hint(analysis, command_input, suggestions, setting):
+    hint = analysis["syntax"].split(" · ", 1)[0]
+    command_name = analysis["command"]
+    typed_flags = []
+    for token in analysis["tokens"][1:]:
+        word = token["value"].lower()
+        if word.startswith("-"):
+            word = "/" + word[1:]
+        typed_flags.append(FLAG_ALIASES.get(word, word))
+    if not command_name:
+        hint = ""
+        if suggestions and suggestions[0]["text"].startswith(command_input):
+            completed_command = normalize_command_name(suggestions[0]["word"].split()[0])
+            if completed_command in COMMANDS:
+                hint = COMMANDS[completed_command][1].split(" · ", 1)[0]
+                if hint.startswith(completed_command):
+                    hint = hint[len(completed_command):].lstrip()
+    else:
+        hint_parts = hint.split()
+        if hint_parts and COMMAND_ALIASES.get(hint_parts[0].lower(), hint_parts[0].lower()) == command_name:
+            hint_parts.pop(0)
+        for flag in typed_flags:
+            for index, part in enumerate(hint_parts):
+                expected = part.strip("[]").lower()
+                expected = FLAG_ALIASES.get(expected, expected)
+                if flag == expected:
+                    hint_parts.pop(index)
+                    break
+        hint = " ".join(hint_parts)
+    action = analysis["action"]
+    if command_name == "skill":
+        selected_skill = any(flag in SKILL_FIELDS for flag in typed_flags)
+        selected_action = next((flag for flag in typed_flags if flag in ("/s", "/a", "/d", "/g", "/r", "/lu")), None)
+        if selected_skill and selected_action is None:
+            hint = "/s|/a|/d|/r|/g"
+        elif selected_skill and selected_action in ("/s", "/a", "/d") and analysis.get("value") is None:
+            hint = "<1-10>"
+        elif selected_skill and selected_action is not None:
+            hint = ""
+    if analysis.get("value") is not None:
+        hint = ""
+    if command_name == "help" and len(analysis["tokens"]) > 1:
+        hint = ""
+    if command_name in TOOL_COMMANDS:
+        arguments = analysis.get("args", [])
+        slot = analysis.get("slot")
+        hint = ""
+        if command_name in ("equip", "item") and not slot:
+            hint = "</w|/h|/a|/b|/n|/i>"
+        elif command_name == "equip" and action == "/s" and not arguments:
+            hint = "<item id>"
+        elif command_name == "item" and action == "/s":
+            hint = "<field> <value>" if not arguments else "<value>" if len(arguments) == 1 else ""
+        elif command_name in ("setting", "bind") and action == "/s":
+            hint = "<name> <value>" if not arguments else "<value>" if len(arguments) == 1 else ""
+        elif command_name == "name" and action == "/s" and not arguments:
+            hint = "<name>"
+        elif command_name == "fragment" and action == "/a" and not arguments:
+            hint = "<1–999>"
+        elif command_name == "profile" and action == "/s" and not arguments:
+            hint = "<1–5>"
+        elif command_name == "backup" and action == "/c" and not arguments:
+            hint = '["name"]'
+    if getattr(setting, "console_autocomplete_type", "Slashes") == "Words":
+        hint = re.sub(r"/[a-z?]+", lambda match: completion_word(match.group(), command_name), hint)
+    return hint
+
+
 @console_undo_keys()
 @console_terminal_cursor()
+@console_history_keys()
 def internal_modify_beta():
     from Scripts.Screens.main_menu import mainmenu
     from Scripts.functions import bold, cls, game, player, reset, rgback, setting, shine, unbold, visible_len, x7, xa, xb, xb8, xe, xf, xlred, xlyellow
@@ -2013,6 +2261,8 @@ def internal_modify_beta():
     tab_choices = []
     tab_position = -1
     notice = ""
+    history_search = None
+    history_selection = 0
     analysis = analyze_command(command_input, player)
     suggestions = console_suggestions(command_input, cursor) if getattr(setting, "console_autocomplete", True) else []
     colors = {"valid": xa, "incomplete": xlyellow, "error": xlred}
@@ -2020,7 +2270,7 @@ def internal_modify_beta():
     while True:
         width = max(20, shutil.get_terminal_size(fallback=(126, 36)).columns)
         status_icon = f"{xb}●{reset} "
-        default_status = f"{xe}Battles of Bench {xf}· {x7}v{VERSION_LABEL}{xf}"
+        default_status = f"{xe}Battles of Bench {xf}· {x7}{VERSION_LABEL}{xf}"
         if not command_input:
             player_name = getattr(player, "name", "Player")
             level = getattr(player, "level", 0)
@@ -2043,7 +2293,7 @@ def internal_modify_beta():
             if tab_position >= 10:
                 choice_start = tab_position - 9
             visible_choices = choices[choice_start:choice_start + 10]
-            choice_label_width = max(10, max((len(choice["word"]) for choice in choices), default=10))
+            choice_label_width = max(10, max((sum(cell_width(char) for char in choice["word"]) for choice in choices), default=10))
             suggestion_start = 32 - len(visible_choices)
             rows[suggestion_start - 1] = ""
             for index, choice in enumerate(visible_choices):
@@ -2052,7 +2302,9 @@ def internal_modify_beta():
                     marker = "▶"
                 shade = round(18 + 76 * (index + 1) / (len(visible_choices) + 1))
                 background = rgback(shade, shade, shade)
-                rows[suggestion_start + index] = f"{background}{xe}{marker} {bold}{choice['word']:<{choice_label_width}}{unbold}{xf}{background}{choice['description']}{reset}"
+                label = choice["word"]
+                padding = " " * (choice_label_width - sum(cell_width(char) for char in label) + 2)
+                rows[suggestion_start + index] = f"{background}{xe}{marker} {bold}{label}{unbold}{xf}{background}{padding}{choice['description']}{reset}"
         # Scroll long input horizontally while keeping the insertion cursor visible.
         start = 0
         used = sum(cell_width(char) for char in command_input[:cursor])
@@ -2098,69 +2350,7 @@ def internal_modify_beta():
                 preview = _format_console_expression_value(active_token["resolved_value"])
                 styled.append(x7 + xb8 + "=" + xlyellow + bold + preview + unbold)
         if command_input:
-            hint = analysis["syntax"].split(" · ", 1)[0]
-            command_name = analysis["command"]
-            typed_flags = []
-            if not command_name:
-                hint = ""
-                if suggestions and suggestions[0]["text"].startswith(command_input):
-                    completed_command = normalize_command_name(suggestions[0]["word"].split()[0])
-                    if completed_command in COMMANDS:
-                        hint = COMMANDS[completed_command][1].split(" · ", 1)[0]
-                        if hint.startswith(completed_command):
-                            hint = hint[len(completed_command):].lstrip()
-            else:
-                hint_parts = hint.split()
-                if hint_parts and COMMAND_ALIASES.get(hint_parts[0].lower(), hint_parts[0].lower()) == command_name:
-                    hint_parts.pop(0)
-                for token in analysis["tokens"][1:]:
-                    word = token["value"].lower()
-                    if word.startswith("-"):
-                        word = "/" + word[1:]
-                    flag = FLAG_ALIASES.get(word, word)
-                    typed_flags.append(flag)
-                    if not hint_parts:
-                        continue
-                    expected = FLAG_ALIASES.get(hint_parts[0].lower(), hint_parts[0].lower())
-                    if flag == expected:
-                        hint_parts.pop(0)
-                    else:
-                        break
-                hint = " ".join(hint_parts)
-            action = analysis["action"]
-            if command_name == "skill":
-                selected_skill = any(flag in SKILL_FIELDS for flag in typed_flags)
-                selected_action = next((flag for flag in typed_flags if flag in ("/s", "/a", "/d", "/g", "/r", "/lu")), None)
-                if selected_skill and selected_action is None:
-                    hint = "/s|/a|/d|/r|/g"
-                elif selected_skill and selected_action in ("/s", "/a", "/d") and analysis.get("value") is None:
-                    hint = "<1-10>"
-                elif selected_skill and selected_action is not None:
-                    hint = ""
-            if analysis.get("value") is not None:
-                hint = ""
-            if command_name in TOOL_COMMANDS:
-                arguments = analysis.get("args", [])
-                slot = analysis.get("slot")
-                hint = ""
-                if command_name in ("equip", "item") and not slot:
-                    hint = "</w|/h|/a|/b|/n|/i>"
-                elif command_name == "equip" and action == "/s" and not arguments:
-                    hint = "<item id>"
-                elif command_name == "item" and action == "/s":
-                    hint = "<field> <value>" if not arguments else "<value>" if len(arguments) == 1 else ""
-                elif command_name in ("setting", "bind") and action == "/s":
-                    hint = "<name> <value>" if not arguments else "<value>" if len(arguments) == 1 else ""
-                elif command_name == "name" and action == "/s" and not arguments:
-                    hint = "<name>"
-                elif command_name == "fragment" and action == "/a" and not arguments:
-                    hint = "<1–999>"
-                elif command_name == "profile" and action == "/s" and not arguments:
-                    hint = "<1–5>"
-                elif command_name == "backup" and action == "/c" and not arguments:
-                    hint = '["name"]'
-            if getattr(setting, "console_autocomplete_type", "Slashes") == "Words":
-                hint = re.sub(r"/[a-z?]+", lambda match: completion_word(match.group(), command_name), hint)
+            hint = _console_syntax_hint(analysis, command_input, suggestions, setting)
             completion = ""
             if cursor == len(command_input) and suggestions:
                 candidate = suggestions[0]["text"]
@@ -2169,30 +2359,40 @@ def internal_modify_beta():
             if completion:
                 completed = suggestions[0]["text"]
                 completed_analysis = analyze_command(completed, player)
-                if (completed_analysis["command"] and completed_analysis["action"] in ("/s", "/a", "/d", "/l")
-                        and completed_analysis.get("value") is None):
-                    hint = completed_analysis["syntax"].split(" · ", 1)[0]
-                    hint_parts = hint.split()
-                    if hint_parts and normalize_command_name(hint_parts[0]) == completed_analysis["command"]:
-                        hint_parts.pop(0)
-                    hint = " ".join(hint_parts)
-                    if getattr(setting, "console_autocomplete_type", "Slashes") == "Words":
-                        hint = re.sub(r"/[a-z?]+", lambda match: completion_word(match.group(), completed_analysis["command"]), hint)
-                    completed_word = suggestions[0]["word"]
-                    if hint.casefold().startswith(completed_word.casefold()):
-                        hint = hint[len(completed_word):].lstrip()
-                    else:
-                        hint = ""
-                else:
-                    hint = ""
+                hint = _console_syntax_hint(completed_analysis, completed, [], setting)
             shine_offset = 0 if getattr(setting, "reduce_motion", False) else time.monotonic() / 4
-            ghost_text = completion + (" " + hint if hint else "")
+            separator = "" if (completion or command_input).endswith(" ") else " "
+            ghost_text = completion + (separator + hint if hint else "")
             ghost = shine(ghost_text, offset=shine_offset, color=(255, 255, 255), start_color=(148, 148, 148), italics=False) if ghost_text else ""
             rows[33] = xb8 + colors[analysis["status"]] + "› " + "".join(styled) + ghost + reset
         else:
             shine_offset = 0 if getattr(setting, "reduce_motion", False) else time.monotonic() / 4
             hint = shine("type a command...", offset=shine_offset, color=(255, 255, 255), start_color=(148, 148, 148), italics=False)
             rows[33] = xb8 + xlyellow + "› " + hint + reset
+        if getattr(setting, "console_edit_preview", True):
+            changes = console_edit_preview(analysis, player)
+            if changes:
+                preview = " · ".join(f"{field}: {before} → {after}" for field, before, after in changes)
+                rows[32] = x7 + "Preview · " + xe + preview + reset
+        history_matches = []
+        history_query_display = ""
+        if history_search is not None:
+            choices = []
+            rows[32] = ""
+            history_matches = console_history_matches(history, history_search)
+            history_selection = min(history_selection, max(0, len(history_matches) - 1))
+            rows[:31] = [""] * 31
+            rows[0] = xe + bold + "Command history" + reset
+            history_query_display = history_search[-max(1, width - 10):]
+            rows[2] = xf + "Search: " + xe + history_query_display + reset
+            rows[4] = x7 + "↑/↓ select · Enter loads · Esc returns to your draft · Ctrl+U clears search" + reset
+            first_match = max(0, history_selection - 23)
+            for index, command in enumerate(history_matches[first_match:first_match + 24]):
+                selected = first_match + index == history_selection
+                rows[6 + index] = (xe + "› " if selected else x7 + "  ") + command + reset
+            if not history_matches:
+                rows[6] = x7 + "No matching commands." + reset
+            rows[30] = x7 + f"{len(history_matches)} matches · newest first" + reset
         prefix = ""
         if notice:
             prefix = notice + " · "
@@ -2203,8 +2403,7 @@ def internal_modify_beta():
         elif scroll:
             prefix = xlyellow + f"Output history: {scroll} lines above latest" + reset + " · "
         if prefix:
-            available_status = max(0, width - 1 - visible_len(status_icon) - visible_len(default_status))
-            prefix = fit_text(prefix, available_status).rstrip()
+            prefix = fit_text(prefix, width - 1 - visible_len(status_icon)).rstrip() + " "
         rows[35] = status_icon + prefix + default_status
         frame = []
         for index, text in enumerate(rows):
@@ -2220,7 +2419,11 @@ def internal_modify_beta():
             if line != rendered[index]:
                 frame.append(f"\x1b[{index + 1};1H\x1b[2K" + line)
                 rendered[index] = line
-        frame.append(f"\x1b[34;{3 + used}H")
+        if history_search is not None:
+            query_width = sum(cell_width(char) for char in history_query_display)
+            frame.append(f"\x1b[3;{min(width - 1, 9 + query_width)}H")
+        else:
+            frame.append(f"\x1b[34;{3 + used}H")
         sys.stdout.write("".join(frame))
         sys.stdout.flush()
         pressed = key(timeout=.05, mouse=False)
@@ -2230,8 +2433,44 @@ def internal_modify_beta():
         if event == "timeout":
             continue
         notice = ""
+        if history_search is not None:
+            if event in ("esc", "escape", "ctrl/c", "ctrl/h"):
+                history_search = None
+            elif event == "enter":
+                if history_matches:
+                    command_input = history_matches[history_selection]
+                    cursor = len(command_input)
+                    history_position = len(history)
+                    scroll = 0
+                    tab_choices = []
+                    tab_position = -1
+                history_search = None
+            elif event in ("up", "ctrl/p"):
+                history_selection = max(0, history_selection - 1)
+            elif event in ("down", "ctrl/n"):
+                history_selection = min(max(0, len(history_matches) - 1), history_selection + 1)
+            elif event == "backspace":
+                history_search = history_search[:-1]
+                history_selection = 0
+            elif event == "ctrl/u":
+                history_search = ""
+                history_selection = 0
+            elif event == "space" or pressed == " ":
+                history_search += " "
+                history_selection = 0
+            elif len(pressed) == 1 and pressed.isprintable() and len(history_search) < 512:
+                history_search += pressed
+                history_selection = 0
+            analysis = analyze_command(command_input, player)
+            suggestions = console_suggestions(command_input, cursor) if getattr(setting, "console_autocomplete", True) else []
+            continue
+        if event == "ctrl/h":
+            history_search = ""
+            history_selection = 0
+            continue
         if event == "ctrl/z":
             result = run_console_edit("undo", player, history, undo_stack)
+            console_result_sound(result)
             output += format_console_result("undo", result)
             output = output[-500:]
             scroll = 0
@@ -2280,7 +2519,7 @@ def internal_modify_beta():
                 if event == "pagedown":
                     step = -20
                 scroll = max(0, min(max(0, len(output) - 31), scroll + step))
-            elif event in ("backspace", "ctrl/h"):
+            elif event == "backspace":
                 if cursor:
                     command_input = command_input[:cursor - 1] + command_input[cursor:]
                     cursor -= 1
@@ -2320,6 +2559,7 @@ def internal_modify_beta():
                         history.append(submitted)
                         history = history[-100:]
                     result = run_console_edit(submitted, player, history, undo_stack)
+                    console_result_sound(result)
                     if result["exit"]:
                         game.console_history = history
                         game.goto = mainmenu

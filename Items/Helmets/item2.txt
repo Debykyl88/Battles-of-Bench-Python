@@ -1,1 +1,0 @@
-helmet;;07;;Adventurer's Weird Helm;;20;;48.0;;None;;Mending;;1;;0.042

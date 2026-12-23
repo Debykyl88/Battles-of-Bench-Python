@@ -1,3 +1,20 @@
+import random
+
+
+HOUSE_MUSIC_TRACKS = {
+    "Nightly": "night_3",
+    "Memories": "night_2",
+    "Brave Haven (Day)": "night_4",
+    "Home": "night_5",
+    "Shores": "night_6",
+    "Ebb": "night_7",
+}
+
+
+def choose_house_music(selection):
+    return HOUSE_MUSIC_TRACKS.get(selection) or random.choice(tuple(HOUSE_MUSIC_TRACKS.values()))
+
+
 def volume_setting(name, attr, default, description):
     return {
         "name": name,
@@ -55,7 +72,7 @@ SETTINGS = [
         "step": 1,
         "display": "volume",
         "default": 10,
-        "description": "Controls button clicks, selection chimes, and UI feedback.",
+        "description": "Controls button clicks, selection chimes, and UI feedback. Basically everything that isn't music or combat.",
         "accepted": "Off / 10%-100%",
     },
     {
@@ -63,7 +80,7 @@ SETTINGS = [
         "attr": "menu_feedback_sounds",
         "type": "bool",
         "default": True,
-        "description": "Play navigation clicks and settings category sounds. Reward and equipment sounds stay enabled.",
+        "description": "Play a cue when you navigate menus or change a selection.",
         "accepted": ['Off', 'On'],
     },
     {
@@ -75,7 +92,7 @@ SETTINGS = [
         "step": 1,
         "display": "volume",
         "default": 10,
-        "description": "How loud should combat hits and abilities pack a punch?",
+        "description": "Adjust the volume of combat hits and abilities.",
         "accepted": "Off / 10%-100%",
     },
     {
@@ -87,35 +104,27 @@ SETTINGS = [
         "step": 1,
         "display": "volume",
         "default": 10,
-        "description": "Controls looping ambient sounds, which fade in over three seconds.",
+        "description": "Controls looping ambient sounds... those little noises the aquarium or animals in the night make.",
         "accepted": "Off / 10%-100%",
     },
     {
-        "name": "Dialogue volume",
-        "attr": "dialogue",
-        "type": "slider",
-        "min": 0,
-        "max": 10,
-        "step": 1,
-        "display": "volume",
-        "default": 10,
-        "description": "Controls character voice lines and chatter.",
-        "accepted": "Off / 10%-100%",
-    },
-    {
-        "name": "Directional sound cues",
-        "attr": "spatial",
-        "type": "bool",
-        "default": False,
-        "description": "Pan combat sounds left and right.",
-        "accepted": ['Off', 'On'],
-    },
-    {
-        "name": "Mute music for other players",
+        "name": "Mute music for other apps",
         "attr": "mute_music_for_other_apps",
         "type": "bool",
         "default": True,
-        "description": "(macOS only) Get out of the way of your favorite tunes! This will mute the game music when other apps are playing audio.",
+        "description": "On macOS, mute the game soundtrack while another app is playing audio.",
         "accepted": ["Off", "On"],
+    },
+    {
+        "name": "Music selection",
+        "attr": "music_selection",
+        "type": "choice",
+        "default": "Automatic",
+        "choices": ("Automatic", *HOUSE_MUSIC_TRACKS),
+        "description": "Choose the soundtrack for the house and village.",
+        "accepted": "Automatic or a track from the rotation",
+        "choice_descriptions": {
+            "Automatic": "Pick a random track from the rotation.",
+        },
     },
 ]

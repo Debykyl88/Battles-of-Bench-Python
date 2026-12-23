@@ -55,10 +55,22 @@ Profiles/
 /Docs/
 *.md
 
-# Audio assets retain the project's existing ignore policy
+# Sound assets and audio files
+Sounds/
 *.wav
 *.mp3
-!Sounds/train_ride_n1.mp3
+*.ogg
+*.oga
+*.opus
+*.flac
+*.aac
+*.m4a
+*.aif
+*.aiff
+*.mid
+*.midi
+*.caf
+*.wma
 
 # tests
 **/tests/
@@ -95,7 +107,7 @@ test-*.*
 *.swo
 *.orig
 
-# personal game state
+# Personal game state, including inventory and equipped slots
 /Player/
 /Items/
 /Settings/settings.txt
@@ -108,5 +120,3 @@ test-*.*
 # local launcher and audio commands
 /run.sh
 /General/Temp/sound_cmd_queue.txt
-
-Sounds/

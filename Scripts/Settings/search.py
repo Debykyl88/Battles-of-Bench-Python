@@ -1,3 +1,4 @@
+from functools import lru_cache
 import difflib
 import re
 
@@ -11,15 +12,12 @@ SEARCH_TERMS = {
     "player_health_display": "my hp player health hit points number bar healthbar life",
     "battle_details": "basic detailed battle info information stats damage combat details",
     "battle_short_action_log": "shorten compact battle messages combat log action text",
-    "battle_action_history_length": "history previous recent last actions turns log messages combat",
     "victory_celebration": "win winning victory reward stars celebration small regular extreme minimal end battle",
     # look and feel
     "number_format": "numbers commas digits thousand million billion compact full k m b rounding",
     "battle_health_display": "enemy hp health hit points healthbar bar number monster life",
-    "menu_background_decoration": "night stars nighttime background decoration scenery menu sky",
     "rainbow_text": "rainbow colorful colourful colours colors spectrum multicolor text letters",
     "text_shine": "shine shining glow shimmer sparkle sweep highlight bright text letters",
-    "flipboard_animations": "flipboard flipping flip letters scramble scrambler changing text animation typewriter",
     "animation_speed": "animation animations speed fast faster slow slower multiplier playback timing 0.5x 1x 2x",
     "menu_transitions": "transition transitions screen wipe fade menu switching movement",
     "disable_startup_animation": "skip profile selection load active latest current save profile launch menu",
@@ -31,8 +29,6 @@ SEARCH_TERMS = {
     "menu_feedback_sounds": "click clicks navigation buttons menu feedback sound toggle beep",
     "sfx": "sfx effects combat battle attack hit hits damage sound volume",
     "ambient": "ambient ambience atmosphere environmental background sound volume",
-    "dialogue": "dialogue dialog speech voice voices talking spoken volume",
-    "spatial": "spatial stereo left right pan panning positioning speakers headphones",
     "test_audio": "test audio sound speaker speakers headphones check preview beep play",
     # keys
     "back": "back return exit leave menu key keyboard binding shortcut",
@@ -48,7 +44,7 @@ SEARCH_TERMS = {
     "simplify_tutorials": "simple simplify tutorials help easy explanations instructions tips",
     "reduce_motion": "reduce motion accessibility disable animations static movement stop animation",
     "flash_effects": "flash flashes flashing flicker bright screen effects accessibility",
-    "double_tap_confirmation": "double tap press twice confirmation hold safety delete upgrade",
+    "confirmation_method": "single double tap press once twice confirmation hold safety delete salvage",
     "confirmation_hold_duration": "hold duration confirmation time seconds long press delete upgrade",
     "auto_advance_dialogue": "auto advance dialogue dialog continue text speech talking automatically",
     # inventory
@@ -60,16 +56,15 @@ SEARCH_TERMS = {
     "weapon_comparison_metric": "weapon compare comparison metric damage average critical crit normal dps",
     "item_level_up_mode": "upgrade upgrading level up equipment item one all bulk multiple levels",
     # controls
+    "scroll_sensitivity": "mouse wheel scroll speed sensitivity slow scrolling rate multiplier",
     "mouse_controls": "mouse pointer clicking clicks cursor wheel scroll touchpad trackpad controls",
     "menu_up": "up arrow navigation menu movement key keyboard binding",
     "menu_down": "down arrow navigation menu movement key keyboard binding",
     "menu_left": "left arrow navigation menu movement key keyboard binding",
     "menu_right": "right arrow navigation menu movement key keyboard binding",
     # saves and developer tools
-    "backup_count": "backup backups count keep automatic autosave snapshots recovery retention limit restore save data",
-    "manual_backup": "backup now manual permanent named name snapshot create save archive zip recovery restore",
+    "browse_backups": "backup backups count retention automatic autosave manual create delete recover restore preview deleted profiles snapshot archive",
     "reset_settings": "reset settings default defaults factory restore preferences options keybinds start over",
-    "debug_shortcuts": "developer dev debug debugging cheats cheat console editor tools shortcuts testing",
 }
 
 
@@ -78,15 +73,14 @@ def search_words(text):
     return ' '.join(re.findall(r'\w+', text))
 
 
-def find_settings(query):
-    query = search_words(query)
-    if not query:
-        return []
-    words = query.split()
-    matches = []
-
+@lru_cache(maxsize=1)
+def _search_index():
+    index_rows = []
     for category, page in enumerate(SETTINGS_PAGES):
         items = list(page)
+        if CATEGORY_NAMES[category] == "Save & data":
+            from Scripts.Settings.save_data import BACKUP_COUNT
+            items.append(BACKUP_COUNT)
         if category == SOUND_CATEGORY - 1:
             items.append({
                 'name': 'Test audio', 'attr': 'test_audio', 'type': 'action',
@@ -100,33 +94,55 @@ def find_settings(query):
             category_name = search_words(CATEGORY_NAMES[category])
             attr = search_words(item['attr'])
             choices = search_words(' '.join(str(choice) for choice in item.get('choices', [])))
-            fields = [(name, 20), (aliases, 12), (attr, 8), (description, 4), (category_name, 3), (choices, 3)]
-            score = 0
-            found = True
-            for word in words:
-                word_score = 0
-                for text, weight in fields:
-                    if word in text:
-                        word_score = max(word_score, weight)
-                if word_score == 0:
-                    # allow a small typo too
-                    for text, weight in fields[:2]:
-                        for candidate in text.split():
-                            if len(word) >= 4 and difflib.SequenceMatcher(None, word, candidate).ratio() >= 0.8:
-                                word_score = max(word_score, weight // 2)
-                if word_score == 0:
-                    found = False
-                    break
-                score += word_score
-            if not found:
-                continue
-            if query == name:
-                score += 100
-            elif name.startswith(query):
-                score += 60
-            elif query in name:
-                score += 40
-            matches.append((score, category, index, item))
+            fields = ((name, 20), (aliases, 12), (attr, 8), (description, 4), (category_name, 3), (choices, 3))
+            index_rows.append((category, index, item, name, fields))
+    return tuple(index_rows)
+
+
+def clear_search_cache():
+    """Call after changing schema text, aliases or localization at runtime."""
+    _search_index.cache_clear()
+    _find_settings.cache_clear()
+
+
+def find_settings(query):
+    # Return a fresh list so navigation code cannot mutate cached rankings.
+    return list(_find_settings(search_words(query)))
+
+
+@lru_cache(maxsize=64)
+def _find_settings(query):
+    if not query:
+        return ()
+    words = query.split()
+    matches = []
+    for category, index, item, name, fields in _search_index():
+        score = 0
+        found = True
+        for word in words:
+            word_score = 0
+            for text, weight in fields:
+                if word in text:
+                    word_score = max(word_score, weight)
+            if word_score == 0:
+                # allow a small typo too
+                for text, weight in fields[:2]:
+                    for candidate in text.split():
+                        if len(word) >= 4 and difflib.SequenceMatcher(None, word, candidate).ratio() >= 0.8:
+                            word_score = max(word_score, weight // 2)
+            if word_score == 0:
+                found = False
+                break
+            score += word_score
+        if not found:
+            continue
+        if query == name:
+            score += 100
+        elif name.startswith(query):
+            score += 60
+        elif query in name:
+            score += 40
+        matches.append((score, category, index, item))
 
     matches.sort(key=lambda result: (-result[0], result[1], result[2]))
-    return matches
+    return tuple(matches)

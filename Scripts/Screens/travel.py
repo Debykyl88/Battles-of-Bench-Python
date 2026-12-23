@@ -838,7 +838,7 @@ def evergreen_city():
         if not isinstance(pressed, str):
             continue
         if _back_key(pressed, bind):
-            sound("CROSSFADE night_3 0.8")
+            sound(f"CROSSFADE {getattr(game, 'house_music', 'night_3')} 0.8")
             game.goto = mainmenu
             return
         # Batch's three city labels are visible placeholders for now.

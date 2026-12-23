@@ -1,1 +1,0 @@
-pistol;;02;;Thunder-er V2;;25;;108;;70.0;;Regeneration;;7;;Forecast: loud with a chance of sparks.;;0.035;;Keen Edge;;0;;3

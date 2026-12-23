@@ -1,1 +1,0 @@
-knife;;02;;Basic Knife;;25;;87;;60.5;;Defence;;5;;Knife yay;;0.03;;ability;;0;;3

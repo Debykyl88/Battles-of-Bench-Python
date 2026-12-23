@@ -98,6 +98,13 @@ fade_worker = None
 external_music_playing = False
 
 
+# Channels 0–4 belong to victory, crossfades, enchant and intro cues.
+# The raw buffer is digital silence, independent of all category volumes.
+RAW_CHANNEL = 5
+RAW_FILE = os.path.join(BASE_DIR, "Sounds", "raw.wav")
+_raw_sound = None
+
+
 def serialize_backend(function):
     @wraps(function)
     def wrapped(*args, **kwargs):
@@ -257,7 +264,7 @@ def _native_stop_music():
 
 @serialize_backend
 def stop_all_audio():
-    """Stop every active sound on either the SDL or native macOS backend."""
+    """Stop gameplay audio; the silent raw channel follows master/mute only."""
     global active_music_file, music_channel, music_transition_generation
     music_transition_generation += 1
     if music_channel is not None:
@@ -270,7 +277,9 @@ def stop_all_audio():
     active_music_file = None
     if MIXER_AVAILABLE and pygame.mixer.get_init():
         with mixer_lock:
-            pygame.mixer.stop()
+            for channel_id in range(pygame.mixer.get_num_channels()):
+                if channel_id != RAW_CHANNEL:
+                    pygame.mixer.Channel(channel_id).stop()
             pygame.mixer.music.stop()
         return
     _native_stop_music()
@@ -324,19 +333,18 @@ def _load_cached_sound(sound_file):
         else:
             arr2 = arr
 
-        # Compute per-sample max across channels
-        abs_max = _np.max(_np.abs(arr2.astype(_np.float32)), axis=1)
+        # Scan in blocks: avoid float copies and channel reductions across the
+        # entire effect when its attack is usually in the first few milliseconds.
+        threshold = (max(50, int(0.002 * _np.iinfo(arr2.dtype).max))
+                     if _np.issubdtype(arr2.dtype, _np.integer) else 0.002)
+        non_silent_idx = _np.empty(0, dtype=int)
+        for offset in range(0, len(arr2), 4096):
+            block = arr2[offset:offset + 4096].astype(_np.float32)
+            hits = _np.flatnonzero(_np.any(_np.abs(block) > threshold, axis=1))
+            if hits.size:
+                non_silent_idx = hits[:1] + offset
+                break
 
-        # Heuristic threshold: less aggressive to avoid chopping attack transients
-        if _np.issubdtype(arr2.dtype, _np.integer):
-            dtype_max = _np.iinfo(arr2.dtype).max
-            # Lower threshold (less aggressive trimming) and modest pre-roll
-            threshold = max(50, int(0.002 * dtype_max))
-        else:
-            dtype_max = 1.0
-            threshold = 0.002
-
-        non_silent_idx = _np.where(abs_max > threshold)[0]
         if non_silent_idx.size > 0:
             pre_roll = 256  # samples to keep before detected non-silent sample (~5-6ms at 44.1kHz)
             start = max(0, int(non_silent_idx[0]) - pre_roll)
@@ -499,7 +507,7 @@ def clean_id3_tags(mp3_path):
         return False
 
 
-def preload_sounds(wait=False):
+def preload_sounds(wait=False, names=None):
     """Cache short effects; wait=True acknowledges each decode before returning."""
     try:
         extensions = {'.mp3', '.wav'}
@@ -514,7 +522,8 @@ def preload_sounds(wait=False):
             'music_alt6.mp3', 'music_alt7.mp3', 'music_evergreen.mp3',
             'pull.mp3', 'shop.mp3', 'shop2.mp3', 'suprep.mp3'
         }
-        for root, _, filenames in os.walk(SOUNDS_DIR):
+        for root, directories, filenames in os.walk(SOUNDS_DIR):
+            directories[:] = [name for name in directories if name.lower() != "music"]
             for fn in filenames:
                 if os.path.splitext(fn)[1].lower() in extensions:
                     # Compute relpath from SOUNDS_DIR to the file
@@ -541,11 +550,15 @@ def preload_sounds(wait=False):
                     if fn_lower == 'backing.mp3':
                         print(f"[Preload] Skipping known problematic file: {fn}")
                         continue
+                    if names is not None and os.path.splitext(fn)[0] not in names:
+                        continue
+                    if fn_lower == 'raw.wav':
+                        continue
                     files.append(file_path)
         total = len(files)
         if total == 0:
             print("[Preload] No sound files found to cache.")
-            return
+            return True
         priority_names = {"switch", "woosh", "woosh_out", "sound_test", "map_switch2", "map_switch3", "shop_enchant1", "shop_enchant2"}
         files.sort(key=lambda path: (
             0 if os.path.splitext(os.path.basename(path))[0] in {"shop_enchant1", "shop_enchant2"}
@@ -570,7 +583,7 @@ def preload_sounds(wait=False):
             else:
                 break
             # Cooperative yielding avoids a startup scan monopolizing SDL.
-            if shutdown_flag.wait(0.002):
+            if not wait and shutdown_flag.wait(0.002):
                 break
         print(f"[Preload] Queued/cached {cached}/{total} effects.")
 
@@ -612,6 +625,10 @@ def read_audio_settings(force=False):
 # an exponent of one is a linear slider.
 PERCEPTUAL_VOLUME_EXPONENT = 1.0
 
+# SDL_mixer sums independent channels without a shared output limiter. Keep
+# 6 dB of headroom so ordinary overlapping effects do not overload the mix.
+AUDIO_OUTPUT_HEADROOM = 0.5
+
 
 def perceptual_volume_gain(value, maximum=10):
     """Convert a user-facing volume value to a linear mixer gain.
@@ -639,16 +656,62 @@ def get_volume(key="sound"):
     if settings.get("disable_audio_completely") is True:
         return 0.0
     try:
-        gain = perceptual_volume_gain(settings.get(key, 10))
+        gain = 1.0 if key == "dialogue" else perceptual_volume_gain(settings.get(key, 10))
         if key != "master":
             gain *= perceptual_volume_gain(settings.get("master", 10))
-        return gain
+        return gain * AUDIO_OUTPUT_HEADROOM
     except (TypeError, ValueError, OverflowError):
-        return 1.0
+        return AUDIO_OUTPUT_HEADROOM
 
 
 def spatial_audio_enabled():
-    return read_audio_settings().get("spatial", False) is True
+    # Directional cues are no longer an editable setting.
+    return False
+
+
+def update_raw_keepalive():
+    """Keep SDL output active without adding any non-zero audio samples."""
+    global _raw_sound
+    if not MIXER_AVAILABLE or not pygame.mixer.get_init():
+        return False
+    settings = read_audio_settings()
+    try:
+        master = float(settings.get("master", 10))
+        enabled = math.isfinite(master) and master > 0 and settings.get("disable_audio_completely") is not True
+    except (TypeError, ValueError):
+        enabled = False
+    with mixer_lock:
+        if not pygame.mixer.get_init():
+            return False
+        if pygame.mixer.get_num_channels() <= RAW_CHANNEL:
+            pygame.mixer.set_num_channels(RAW_CHANNEL + 1)
+        channel = pygame.mixer.Channel(RAW_CHANNEL)
+        if not enabled:
+            channel.stop()
+            return False
+        if _raw_sound is None:
+            if os.path.isfile(RAW_FILE):
+                _raw_sound = pygame.mixer.Sound(RAW_FILE)
+            else:
+                # Preserve silent output if a distribution omitted the WAV asset.
+                frequency, size, channels = pygame.mixer.get_init()
+                sample = b"\x80" if size == 8 else b"\x00" * (abs(size) // 8)
+                _raw_sound = pygame.mixer.Sound(buffer=sample * (frequency // 4) * channels)
+            _raw_sound.set_volume(1.0)
+        if not channel.get_busy() or channel.get_sound() != _raw_sound:
+            channel.play(_raw_sound, loops=-1)
+        channel.set_volume(1.0)
+        return True
+
+
+def watch_raw_keepalive():
+    """Observe saved mute/master changes even while command playback is idle."""
+    while not shutdown_flag.wait(0.1):
+        try:
+            update_raw_keepalive()
+        except Exception as error:
+            if not shutdown_flag.is_set():
+                print(f"[Audio] Raw keep-alive update failed: {error}")
 
 
 def ensure_pygame():
@@ -656,7 +719,9 @@ def ensure_pygame():
         with mixer_lock:
             pygame.mixer.init(frequency=44100, size=-16, channels=2, buffer=1024)
             pygame.mixer.set_num_channels(64)
-            pygame.mixer.set_reserved(5)
+            pygame.mixer.set_reserved(RAW_CHANNEL + 1)
+    if MIXER_AVAILABLE:
+        update_raw_keepalive()
 
 
 @serialize_backend
@@ -667,7 +732,14 @@ def prepare_launch_audio(name, token):
     try:
         stop_all_audio()
         ensure_pygame()
-        ready = preload_sounds(wait=True)
+        # Other effects load on demand into the bounded cache. Warming every
+        # asset here delays the menu and permanently pins unused PCM buffers.
+        ready = preload_sounds(wait=True, names={
+            "switch", "woosh", "woosh_out", "map_switch1", "map_switch2",
+            "map_switch3", "select", "error2",
+        })
+        if not MIXER_AVAILABLE:
+            ready = True
         if ready and MIXER_AVAILABLE:
             for track in ("night_1", name):
                 path = os.path.join(SOUNDS_DIR, "Music", track + ".mp3")
@@ -945,7 +1017,7 @@ def preview_audio_settings(command):
     """Apply a provisional volume to playing audio without rewriting the save."""
     parts = command.split()
     if len(parts) != 3 or parts[1] not in (
-        "master", "music", "sound", "sfx", "ambient", "dialogue"
+        "master", "music", "sound", "sfx", "ambient"
     ):
         return False
     try:
@@ -1224,7 +1296,7 @@ def play_sound_thread(sound_name, pitch=None, volume_key=None, pan=0.0):
             elif sound_name == "woosh_out":
                 channel_id = 4
             else:
-                channel_id = next((index for index in range(5, pygame.mixer.get_num_channels())
+                channel_id = next((index for index in range(RAW_CHANNEL + 1, pygame.mixer.get_num_channels())
                                    if not pygame.mixer.Channel(index).get_busy()), None)
                 if channel_id is None:
                     channel_id = pygame.mixer.get_num_channels()
@@ -1681,6 +1753,8 @@ def main():
     # Start the mixer, or use afplay when the macOS mixer is unavailable.
     try:
         refresh_audio_settings()
+        if MIXER_AVAILABLE:
+            threading.Thread(target=watch_raw_keepalive, daemon=True).start()
         if sys.platform == "darwin":
             threading.Thread(target=watch_other_music_players, daemon=True).start()
         if not MIXER_AVAILABLE and not AFPLAY:

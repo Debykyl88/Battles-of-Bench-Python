@@ -1,18 +1,20 @@
 from Scripts.functions import (
     PROJECT_ROOT, RGB, WEAPON_MAX_LEVEL, WEAPON_REFINEMENT_MAX,
-    HEALING_POTION_HEAL_PERCENT, save_operation, xa, xb, xd, xe, xf,
+    HEALING_POTION_HEAL_PERCENT, record_lifetime, save_operation, xa, xb, xd, xe, xf,
 )
 from pathlib import Path
+from types import SimpleNamespace
 from Scripts.save_backups import backup_before_write
 from Scripts.save_backups import backup_transaction
 from copy import copy
 from Scripts.console_input import key
+from Scripts.player_colors import portrait_colors
 import os
 import random
 import math
 import re
 import shutil
-from Scripts.sort import ITEM_FILE_PATTERN, sort_inventory
+from Scripts.sort import ITEM_FILE_PATTERN, sort_inventory, sort_item_category
 import time
 from Scripts.Screens.terminal_frame import render_ansi_title, terminal_frame
 
@@ -22,6 +24,7 @@ CATEGORY_TITLES = {
     "Bodywear": " Armor ",
     "Helmets": "Helmets",
     "Fragments": "Fragments",
+    "Consumables": "Consumables",
 }
 ITEM_LABELS = {
     "Weapons": "weapon",
@@ -31,7 +34,7 @@ ITEM_LABELS = {
 }
 ITEM_ICONS = {
     None: "❌", "": "❌", "None": "❌",
-    "bracelet": "📿", "necklace": "🔗", "ring": "💍",
+    "bracelet": "📿", "necklace": "🔗", "ring": "💍", "potion": "🧪",
     "bow": "🏹", "sword": "⚔️", "knife": "🔪", "dagger": "🗡️",
     "helmet": "⛑️", "bodywear": "👗", "book": "📖", "wand": "🪄",
     "axe": "🪓", "hammer": "⚒️", "pistol": "🔫", "flower": "🌹",
@@ -134,9 +137,9 @@ def inventory():
          "key": "2", "category": "Bodywear", "icon": "🥋", "color": rgb(184, 172, 246)},
         {"name": "Helmets", "text": "Find something to protect your head.",
          "key": "3", "category": "Helmets", "icon": "🪖", "color": rgb(254, 163, 98)},
-        {"name": "Fragments", "text": "Under construction.",
+        {"name": "Fragments", "text": "Equip fragments and build set bonuses.",
          "key": "4", "category": "Fragments", "icon": "🧩", "color": xlyellow},
-        {"name": "Consumables", "text": "Under construction.",
+        {"name": "Consumables", "text": "Inspect healing potions in your inventory.",
          "key": "5", "category": "Consumables", "icon": "🧪", "color": rgb(192, 226, 248)},
     ]
     selected = 0
@@ -191,9 +194,6 @@ def inventory():
                 chosen = number
                 break
         if chosen is not None:
-            if buttons[chosen]["category"] in ("Fragments", "Consumables"):
-                sound("map_locked")
-                continue
             sound("map_switch2")
             game.sel = buttons[chosen]["category"]
             game.goto = inventory_consumables if game.sel == "Consumables" else inventory_prep
@@ -201,72 +201,11 @@ def inventory():
 
 
 def inventory_consumables():
-    from Scripts.functions import bind, game, player, setting
+    from Scripts.functions import game, player
 
     player.load()
-    frame = consumables_frame(
-        max(0, int(getattr(player, "healing_potions", 0))),
-        bind.back,
-        bind.heal,
-    )
-    print("\x1b[?2026h" + frame + "\x1b[?2026l", end="", flush=True)
-    while True:
-        pressed = key(mouse=getattr(setting, "mouse_controls", False))
-        if isinstance(pressed, dict):
-            if (pressed.get("event") == "down" and pressed.get("button") == "left"
-                    and 3 <= pressed.get("x", -1) < 122 and pressed.get("y") == 33):
-                pressed = bind.back
-            else:
-                continue
-        if isinstance(pressed, str) and pressed.lower() in (bind.back.lower(), "esc", "left"):
-            game.goto = inventory
-            return
-
-
-def consumables_frame(potion_count, back_key, heal_key):
-    from Scripts.Screens.terminal_frame import compose_output, fit_text
-
-    reset = "\x1b[0m"
-    muted = "\x1b[38;2;135;143;156m"
-    white = "\x1b[38;2;232;235;241m"
-    mint = "\x1b[38;2;186;243;219m"
-    blue = "\x1b[38;2;174;211;245m"
-    gold = "\x1b[38;2;255;222;159m"
-    output = ["".join(
-        f"\x1b[{row};1H\x1b#5{reset}" + " " * 126
-        for row in range(1, 37)
-    )]
-    output.append(f"\x1b[2;4H{muted}B A T T L E S   O F   B E N C H")
-    output.append(f"\x1b[3;4H{mint}\x1b[1mINVENTORY  ·  CONSUMABLES{reset}")
-    output.append(f"\x1b[5;4H{muted}Single-use items carried into battle.{reset}")
-
-    col, width, row = 24, 79, 10
-    inner = width - 2
-    output.append(f"\x1b[{row};{col}H{blue}╭" + "─" * (width - 2) + "╮")
-    title = f"{white}\x1b[1mHEALING POTION{reset}"
-    output.append(f"\x1b[{row + 1};{col}H{blue}│{reset} "
-                  + fit_text(title, inner - 2) + f" {blue}│")
-    if potion_count:
-        details = (
-            f"{mint}🧪 Healing Potion{white}  ×{potion_count}",
-            f"{gold}Restores {HEALING_POTION_HEAL_PERCENT}% of your maximum HP.",
-            f"{muted}During battle, press [{heal_key.upper()}] to drink one.",
-            f"{muted}It uses your turn and is spent only when it heals you.",
-        )
-    else:
-        details = (
-            f"{muted}No Healing Potions remain.",
-            f"{gold}Each potion restores {HEALING_POTION_HEAL_PERCENT}% of your maximum HP.",
-            f"{muted}The Heal key is [{heal_key.upper()}] during battle.",
-            f"{muted}Potions are consumed when they restore health.",
-        )
-    for offset, text in enumerate(details, start=2):
-        output.append(f"\x1b[{row + offset};{col}H{blue}│{reset} "
-                      + fit_text(text, inner - 2) + f" {blue}│")
-    output.append(f"\x1b[{row + len(details) + 2};{col}H{blue}╰" + "─" * (width - 2) + "╯")
-    footer = f"[{back_key.upper()} / Esc] Back to inventory"
-    output.append(f"\x1b[34;4H{muted}{fit_text(footer, 118)}{reset}")
-    return compose_output("".join(output))
+    game.sel = "Consumables"
+    weapons_menu()
 
 
 def draw_inventory_scene():
@@ -338,9 +277,6 @@ def draw_inventory_scene():
     print("".join(output), end="", flush=True)
 
 
-    from Scripts.player_colors import color_values
-    character_color = rgb(*color_values(player))
-
     figure = (
         "   ██████", " ██      ██", " ██ •  • ██", " ██      ██",
         "   ██████", "     ██", "     ██    ██", "     ██  ██",
@@ -350,10 +286,10 @@ def draw_inventory_scene():
 
 
     figure_width = max(len(line) for line in figure)
-    for row, line in enumerate(figure, start=12):
+    for row, (line, figure_ink) in enumerate(zip(figure, portrait_colors(player, len(figure))), start=12):
         for column, character in enumerate(line.ljust(figure_width)[::-1], start=50):
             if character != " ":
-                print(f"[{row};{column}H{character_color}{character}{reset}", end="")
+                print(f"[{row};{column}H{figure_ink}{character}{reset}", end="")
 
 
     heading = random.choice(("Inventory categories:", "What are you looking for?", "Choose your gear:", "Time to check the bags:"))
@@ -439,7 +375,7 @@ def draw_inventory_scene():
 
 def noitems():
     from Scripts.functions import (
-        bind, bold, cls, cursor, game, player, reset, setting, unbold, x6, x7, x8, xe, xf, xlorange,
+        bind, bold, cls, cursor, d, game, player, reset, setting, unbold, x6, x7, x8, xe, xf, xlorange,
         xlyellow,
     )
 
@@ -487,28 +423,33 @@ def noitems():
         print(f"\033#4                  {xlorange}╰───────────────────────{xlorange}╯")
 
     print(f"{x8}",end="")
-    print(f"{player.color}               {x8} ╭───────────────────────────────────────────┬─────────────────────────────────────────────────╮")
-    print(f"{player.color}               {x8} │                                           │                                                 │")
-    print(f"{player.color}      ██████   {x8} ├───────────────────────────────────────────┼─────────────────────────────────────────────────┤")
-    print(f"{player.color}    ██      ██ {x8} │                                           │                                                 │")
-    print(f"{player.color}    ██ •  • ██ {x8} │                                           │                                                 │")
-    print(f"{player.color}    ██      ██ {x8} │                                           │                                                 │")
-    print(f"{player.color}      ██████   {x8} │                                           │                                                 │")
-    print(f"{player.color}        ██  ██ {x8} │                                           │                                                 │")
-    print(f"{player.color}  ██    ██   ██{x8} │                                           │                                                 │")
-    print(f"{player.color}    ██  ██  ██ {x8} │                                           │                                                 │")
-    print(f"{player.color}      ██████   {x8} │                                           │                                                 │")
-    print(f"{player.color}        ██     {x8} │                                           │                                                 │")
-    print(f"{player.color}        ██     {x8} │                                           │                                                 │")
-    print(f"{player.color}        ██     {x8} │                                           │                                                 │")
-    print(f"{player.color}      ██  ██   {x8} │                                           │                                                 │")
-    print(f"{player.color}    ██      ██ {x8} ├───────────────────────────────────────────┼─────────────────────────────────────────────────┤")
-    print(f"{player.color}               {x8} │                                           │                                                 │")
-    print(f"{player.color}               {x8} ╰───────────────────────────────────────────┴─────────────────────────────────────────────────╯\033[0m")
+    portrait_ink = portrait_colors(player, 14)
+    print(f"               {x8} ╭───────────────────────────────────────────┬─────────────────────────────────────────────────╮")
+    print(f"               {x8} │                                           │                                                 │")
+    print(f"{portrait_ink[0]}      ██████   {x8} ├───────────────────────────────────────────┼─────────────────────────────────────────────────┤")
+    print(f"{portrait_ink[1]}    ██      ██ {x8} │                                           │                                                 │")
+    print(f"{portrait_ink[2]}    ██ •  • ██ {x8} │                                           │                                                 │")
+    print(f"{portrait_ink[3]}    ██      ██ {x8} │                                           │                                                 │")
+    print(f"{portrait_ink[4]}      ██████   {x8} │                                           │                                                 │")
+    print(f"{portrait_ink[5]}        ██  ██ {x8} │                                           │                                                 │")
+    print(f"{portrait_ink[6]}  ██    ██   ██{x8} │                                           │                                                 │")
+    print(f"{portrait_ink[7]}    ██  ██  ██ {x8} │                                           │                                                 │")
+    print(f"{portrait_ink[8]}      ██████   {x8} │                                           │                                                 │")
+    print(f"{portrait_ink[9]}        ██     {x8} │                                           │                                                 │")
+    print(f"{portrait_ink[10]}        ██     {x8} │                                           │                                                 │")
+    print(f"{portrait_ink[11]}        ██     {x8} │                                           │                                                 │")
+    print(f"{portrait_ink[12]}      ██  ██   {x8} │                                           │                                                 │")
+    print(f"{portrait_ink[13]}    ██      ██ {x8} ├───────────────────────────────────────────┼─────────────────────────────────────────────────┤")
+    print(f"               {x8} │                                           │                                                 │")
+    print(f"               {x8} ╰───────────────────────────────────────────┴─────────────────────────────────────────────────╯\033[0m")
 
     print(f"{reset}\033[16;19H🔱 {bold}{xlorange}{category_title} {xlyellow}{unbold}→ {xlorange}{bold}Empty {x7}(items: {xf}{bold}0{x7}{unbold}){reset}")
     print(f"\033[23;26H{x8}{x7}— {xlyellow}No items in this category. {x7}—{reset}")
     print(f"\033[31;19H{xlorange}Go back → {xlyellow}{bold}{bind.back.upper()} {reset}{xlorange}or {xlyellow}{bold}ESC{reset}")
+
+    if getattr(d, "inventory_result", ""):
+        print(f"\033[25;26H{xlyellow}{d.inventory_result}{reset}")
+        d.inventory_result = ""
 
     while True:
         k = key(mouse=getattr(setting, "mouse_controls", False))
@@ -549,13 +490,14 @@ def draw_confirmation_progress(filled, action):
     if getattr(d, "weapon_dialog_items", None) is not None:
         from Scripts.Screens.terminal_frame import fit_text
         with terminal_frame():
-            print(f"\033[30;5H{fit_text(xpbar + reset, 63)}", end="")
+            print(f"\033[30;5H{fit_text(' ' * 10 + xpbar + reset, 63)}", end="")
         return
     print(f"\033[20;63H{xb0}  {xpbar}{xb0}  {reset}")
     print(f"\033[21;63H{xb0}  {xpbar}{xb0}  {reset}", end="", flush=True)
 
 
-def hold_for_confirmation(action, duration=None, initial_confirm=False):
+def hold_for_confirmation(action, duration=None, initial_confirm=False, *,
+                          read_input=None, draw_progress=None, mouse_hit=None):
     from Scripts.functions import bind, d, setting
 
     if getattr(d, "inventory_action_mode", None) != action:
@@ -564,7 +506,23 @@ def hold_for_confirmation(action, duration=None, initial_confirm=False):
         duration = setting.confirmation_hold_duration
     duration = max(0.05, duration)
 
-    double_tap = getattr(setting, "double_tap_confirmation", False)
+    if draw_progress is None:
+        draw_progress = draw_confirmation_progress
+    if mouse_hit is None:
+        def mouse_hit(x, y):
+            if 62 <= x < 111:
+                if y in (19, 20, 23):
+                    return "confirm"
+                if y == 24:
+                    return "cancel"
+            return None
+
+    method = getattr(setting, "confirmation_method", "Hold")
+    hold = method == "Hold"
+    if method == "Single-tap" and initial_confirm:
+        draw_progress(43, action)
+        return True
+    double_tap = method == "Double-tap"
     if initial_confirm:
         taps = 1
     else:
@@ -579,10 +537,12 @@ def hold_for_confirmation(action, duration=None, initial_confirm=False):
     last_filled = -1
     if double_tap and taps:
         last_filled = round(43 / 2)
-        draw_confirmation_progress(last_filled, action)
+        draw_progress(last_filled, action)
 
     while True:
-        if getattr(d, 'weapon_dialog_items', None) is not None:
+        if read_input is not None:
+            k = read_input(timeout=0.05, mouse=getattr(setting, 'mouse_controls', False), hover=True)
+        elif getattr(d, 'weapon_dialog_items', None) is not None:
             k = weapon_dialog_input(confirmation=True, timeout=0.05, mouse=getattr(setting, 'mouse_controls', False), hover=True)
         else:
             k = key(timeout=0.05, mouse=getattr(setting, 'mouse_controls', False), hover=True)
@@ -591,13 +551,14 @@ def hold_for_confirmation(action, duration=None, initial_confirm=False):
             event = k.get("event")
             x = k.get("x", -1)
             y = k.get("y", -1)
-            over_confirm = 62 <= x < 111 and y in (19, 20, 23)
-            if event == "down" and k.get("button") == "left" and y == 24 and 62 <= x < 111:
+            target = mouse_hit(x, y)
+            over_confirm = target == "confirm"
+            if event == "down" and k.get("button") == "left" and target == "cancel":
                 k = "esc"
             elif event in ("down", "double") and k.get("button") == "left" and over_confirm:
-                mouse_held = not double_tap
+                mouse_held = hold
                 k = "enter"
-            elif event == "move" and mouse_held and over_confirm:
+            elif event in ("move", "drag") and mouse_held and over_confirm:
                 k = "enter"
             elif event == "move" and not mouse_held:
                 continue
@@ -614,8 +575,14 @@ def hold_for_confirmation(action, duration=None, initial_confirm=False):
         else:
             lowered = ''
         if lowered in ("esc", bind.back.lower()):
-            draw_confirmation_progress(0, action)
+            draw_progress(0, action)
             return False
+
+        if method == "Single-tap":
+            if lowered in ("enter", bind.confirm.lower()):
+                draw_progress(43, action)
+                return True
+            continue
 
         if double_tap:
             if lowered in ("enter", bind.confirm.lower()):
@@ -625,14 +592,14 @@ def hold_for_confirmation(action, duration=None, initial_confirm=False):
                 else:
                     filled = round(43 / 2)
                 if filled != last_filled:
-                    draw_confirmation_progress(filled, action)
+                    draw_progress(filled, action)
                     last_filled = filled
                 if taps >= 2:
                     return True
             elif k != "TIMEOUT":
                 taps = 0
                 if last_filled != 0:
-                    draw_confirmation_progress(0, action)
+                    draw_progress(0, action)
                     last_filled = 0
             continue
 
@@ -650,10 +617,10 @@ def hold_for_confirmation(action, duration=None, initial_confirm=False):
             elapsed = now - started
             filled = round(43 * min(1.0, elapsed / duration))
             if filled != last_filled:
-                draw_confirmation_progress(filled, action)
+                draw_progress(filled, action)
                 last_filled = filled
             if elapsed >= duration:
-                draw_confirmation_progress(43, action)
+                draw_progress(43, action)
                 return True
             continue
 
@@ -668,7 +635,7 @@ def hold_for_confirmation(action, duration=None, initial_confirm=False):
         last_confirm = None
         repeating = False
         if last_filled != 0:
-            draw_confirmation_progress(0, action)
+            draw_progress(0, action)
             last_filled = 0
 
 
@@ -712,8 +679,13 @@ def draw_upgrade_menu(
         blank(16, 63, 16, 110)
         print(f"\033[16;63H{bold}↑ {xlyellow}Upgrade {item_obj.name}{reset}")
 
-    filled = round((target_level * 43) / max_level)
-    xpbar = f"{xbb}{' ' * filled}{rgback(17,45,69)}{' ' * (43 - filled)}"
+    current_filled = round((current_level * 43) / max_level)
+    target_filled = round((target_level * 43) / max_level)
+    xpbar = (
+        f"{xbb}{' ' * current_filled}"
+        f"{rgback(70, 120, 150)}{' ' * (target_filled - current_filled)}"
+        f"{rgback(17,45,69)}{' ' * (43 - target_filled)}"
+    )
     print(f"\033[19;63H{xb0}{' ' * 47}{reset}")
     print(f"\033[20;63H{xb0}  {xpbar}{xb0}  {reset}")
     print(f"\033[21;63H{xb0}  {xpbar}{xb0}  {reset}")
@@ -786,10 +758,12 @@ def draw_refinement_menu(item_obj, message="", draw_title=False):
         blank(16, 63, 16, 110)
         print(f"\033[16;63H{bold}✦ {xd}Refine {item_obj.name}{reset}")
 
-    filled = round((target_stage * 43) / WEAPON_REFINEMENT_MAX)
+    current_filled = round((current_stage * 43) / WEAPON_REFINEMENT_MAX)
+    target_filled = round((target_stage * 43) / WEAPON_REFINEMENT_MAX)
     refine_bar = (
-        f"{xbd}{' ' * filled}"
-        f"{rgback(54,18,49)}{' ' * (43 - filled)}"
+        f"{xbd}{' ' * current_filled}"
+        f"{rgback(135,78,140)}{' ' * (target_filled - current_filled)}"
+        f"{rgback(54,18,49)}{' ' * (43 - target_filled)}"
     )
     print(f"\033[19;63H{xb0}{' ' * 47}{reset}")
     print(f"\033[20;63H{xb0}  {refine_bar}{xb0}  {reset}")
@@ -936,11 +910,13 @@ def upgrade_selected_item():
 
                 with backup_transaction(PROJECT_ROOT):
                     save_item(d.currsel, "Weapons")
+                    record_lifetime(player, weapons_refined=1)
                     player.save()
                 item_obj = copy(item_obj)
                 refresh_player_core_stats()
-                sound(("loot_rare", "loot_epic", "loot_legendary")[preview["target_stage"] - 1])
-                message = ""
+                sound(f"ref{preview['target_stage']}")
+                message = f"Refined to R{preview['target_stage']}."
+                d.inventory_result = message
                 continue
 
             if screen_mode != "upgrade":
@@ -1078,13 +1054,15 @@ def upgrade_selected_item():
                     continue
                 with backup_transaction(PROJECT_ROOT):
                     save_item(d.currsel, game.sel)
+                    record_lifetime(player, gear_levels_added=target_level - current_level)
                     player.save()
                 item_obj = copy(item_obj)
                 refresh_player_core_stats()
                 new_level = current_level + levels
                 pitch = 0.5 + 0.75 * (new_level - 1) / max(1, max_level - 1)
                 sound(f"smith {pitch:.4f}")
-                message = ""
+                message = f"Upgraded to level {new_level}."
+                d.inventory_result = message
                 levels = 1
 
     finally:
@@ -1113,10 +1091,12 @@ def draw_delete_menu(item_obj, category):
     print(f"\033[22;63H{x0}███████████████████████████████████████████████{reset}")
 
     item_label = ITEM_LABELS.get(category, "item")
-    if getattr(setting, "double_tap_confirmation", False):
-        confirmation_prompt = f"Enter/{bind.confirm.upper()} twice, or click here twice"
-    else:
-        confirmation_prompt = f"Hold Enter/{bind.confirm.upper()}, or hold here"
+    confirm_keys = f"Enter/{bind.confirm.upper()}"
+    confirmation_prompt = {
+        "Single-tap": f"Press {confirm_keys} once, or click here",
+        "Double-tap": f"Press {confirm_keys} twice, or click here twice",
+        "Hold": f"Hold {confirm_keys}, or hold here",
+    }[getattr(setting, "confirmation_method", "Hold")]
     print(f"\033[24;63H{reset}{xc}→ {confirmation_prompt}{reset}")
     print(f"\033[25;63H{reset}{xb}→ [{bind.back.upper()} / Esc] Cancel · or click here{reset}")
 
@@ -1143,7 +1123,7 @@ def delete_selected_item():
 
         with backup_transaction(PROJECT_ROOT):
             from Scripts.functions import (
-                blank, d, game, item_salvage_rewards, load_item, player, remove_inventory_item, reset,
+                blank, d, game, inventory_item_is_protected, item_salvage_rewards, load_item, player, remove_inventory_item, reset,
                 sound, xlred,
             )
 
@@ -1154,6 +1134,12 @@ def delete_selected_item():
             if int(getattr(item_obj, "locked", 0)) == 1:
                 blank(31, 63, 31, 110)
                 print(f"\033[31;63H{xlred}🔒 Unlock this item before deleting it.{reset}")
+                sound("error2")
+                return False
+
+            if inventory_item_is_protected(d.currsel, game.sel):
+                blank(31, 63, 31, 110)
+                print(f"\033[31;63H{xlred}Unequip this item before salvaging it.{reset}")
                 sound("error2")
                 return False
 
@@ -1174,14 +1160,14 @@ def delete_selected_item():
 
             player.money += gold
             player.dust += dust
+            record_lifetime(player, gear_salvaged=1)
             player.save()
+            d.inventory_result = f"Salvaged for {gold} gold and {dust} dust."
             d.length -= 1
             game.comparing.clear()
             game.is_comparing = False
             d.inventory_equip_blocked_until = time.monotonic() + 1.0
             sound(f"salvage{random.randint(1, 3)}")
-            if dust > 0:
-                sound("pickup_gem")
 
             if d.length <= 0:
                 game.goto = noitems
@@ -1197,7 +1183,27 @@ def delete_selected_item():
 
 
 WEAPONS_PER_PAGE = 9
-WEAPON_CONTROL_HINT = "Enter Equip · U Upgrade · ⌫ Salvage · Space Compare · L Lock"
+WEAPON_CONTROLS = (
+    ("Enter", "Equip", "enter"), ("U", "Upgrade", "u"), ("⌫", "Salvage", "backspace"),
+    ("Space", "Compare", "space"), ("L", "Lock", "l"),
+)
+WEAPON_CONTROL_HINT = " · ".join(f"{label} {action}" for label, action, _ in WEAPON_CONTROLS)
+
+
+def gear_browser_controls(category):
+    from Scripts.functions import inv_category_supports_comparison
+
+    if category == "Consumables":
+        return ()
+    if inv_category_supports_comparison(category):
+        return WEAPON_CONTROLS
+    return tuple(control for control in WEAPON_CONTROLS if control[2] != "space")
+
+
+def browser_equipped_ids(category):
+    from Scripts.functions import inv_active_paths, read
+
+    return {str(read(path, default="none")).strip() for path in inv_active_paths(category)}
 
 
 def weapon_card_line(item_obj, item_id, selected=False, offset=0, hovered=False, equipped=False):
@@ -1220,7 +1226,12 @@ def weapon_card_line(item_obj, item_id, selected=False, offset=0, hovered=False,
         if hovered:
             ink = rgb(*(round(value * 0.35 + 255 * 0.65) for value in values))
         label = f"{ink}[{item_id}] {marker} {inv_type_icon(item_obj)} {item_obj.name}{reset}"
-    level = "↑" + str(item_obj.level)
+    if hasattr(item_obj, "quantity"):
+        from Scripts.functions import format_number
+
+        level = "×" + format_number(item_obj.quantity)
+    else:
+        level = "—" if getattr(item_obj, "load_error", None) else f"↑{item_obj.level}"
     level_width = sum(cell_width(char) for char in level)
     return fit_text(label, 46 - level_width) + " " + (xf if selected else rgb(112, 115, 124)) + level + reset
 
@@ -1244,22 +1255,16 @@ def weapon_dialog_input(confirmation=False, **kwargs):
 
 def draw_weapon_action_menu(item_obj, action, levels=1, message=""):
     from Scripts.functions import (
-        bind, bold, d, format_number, game, get_actual_atk, get_actual_defense, get_item_max_level, item_salvage_rewards,
-        item_upgrade_cost, player, reset, setting, unbold, visible_len, weapon_refinement_preview, xba, xb0,
-        x7, xa, xe, xf, xlorange, xlred, xlyellow,
+        bind, bold, d, format_fragment_stat, format_number, game, get_actual_atk, get_fragment_substats,
+        get_item_max_level, item_salvage_rewards, item_stat_preview, item_upgrade_cost, player, reset,
+        setting, unbold, visible_len, weapon_refinement_preview, x7, xa, xe, xf, xlorange, xlred, xlyellow,
     )
     from Scripts.Screens.terminal_frame import fit_text
 
     category = game.sel
     item_label = ITEM_LABELS.get(category, "item")
-    if category == 'Weapons':
-        stat_name = 'ATK'
-    else:
-        stat_name = 'DEF'
-    if category == 'Weapons':
-        stat_value = get_actual_atk
-    else:
-        stat_value = get_actual_defense
+    fragment = category == "Fragments"
+    stat_name = {"Weapons": "ATK", "Fragments": "Main stat"}.get(category, "DEF")
     items = d.weapon_dialog_items
     items[d.currsel] = copy(item_obj)
     lines = []
@@ -1277,46 +1282,60 @@ def draw_weapon_action_menu(item_obj, action, levels=1, message=""):
         else:
             maximum = get_item_max_level(category)
             current, target = item_obj.level, min(maximum, item_obj.level + levels)
-            before, after = stat_value(item_obj), stat_value(item_obj, level=target)
-            cost, currency = item_upgrade_cost(item_obj, category, levels), "gold"
+            before = item_stat_preview(item_obj, category, current)
+            after = item_stat_preview(item_obj, category, target)
+            cost = item_upgrade_cost(item_obj, category, levels)
+            currency = "magic dust" if fragment else "gold"
             heading = f"⌬ Upgrade: level {current} → {target}"
             extra = ""
+            if fragment:
+                new_stats = max(0, target // 5 - len(get_fragment_substats(item_obj)))
+                if target > current and new_stats:
+                    extra = f"Unlocks {new_stats} random substat{'s' if new_stats > 1 else ''}."
             confirm_action = "Upgrade"
-        shown_after = after
-        if action == 'refine':
-            wallet = player.dust
+        if fragment:
+            before_text = format_fragment_stat(item_obj.main_stat, before, signed=True)
+            after_text = format_fragment_stat(item_obj.main_stat, after, signed=True)
         else:
-            wallet = player.money
+            before_text, after_text = format_number(before), format_number(after)
+        wallet = player.money if currency == "gold" else player.dust
         filled = round(current * 48 / maximum)
+        target_filled = round(target * 48 / maximum)
         dark = tuple(round(channel * .15) for channel in rarity)
+        preview_color = tuple(round(channel * .62) for channel in rarity)
         bar = ""
         for index in range(48):
             if index < filled:
                 mix = index / max(1, filled - 1)
                 color = tuple(round(255 + (channel - 255) * mix) for channel in rarity)
+            elif index < target_filled:
+                color = preview_color
             else:
                 color = dark
             bar += rgback(*color) + " "
         bar += reset
-        lines = [
-            (26, f"{xf}{bold}{heading}{reset}"),
-            (28, bar),
-            (29, f"{xf}{stat_name}: {format_number(before)} → {xa}{bold}{format_number(shown_after)}{reset}   "
-                 f"{xf}Cost: {rgb(122, 195, 230) if action == 'refine' else xe}{bold}{format_number(cost)}{reset}{x7}/{format_number(wallet)}{reset} {xf}{currency}{reset}"),
-        ]
+        change = f"{xf}{stat_name}: {before_text} → {xa}{bold}{after_text}{reset}"
+        cost_color = xe if currency == "gold" else rgb(122, 195, 230)
+        price = f"{xf}Cost: {cost_color}{bold}{format_number(cost)}{reset}{x7}/{format_number(wallet)}{reset} {xf}{currency}{reset}"
+        lines = [(26, f"{xf}{bold}{heading}{reset}"), (28, bar)]
+        if fragment:
+            lines.extend(((29, change), (30, price)))
+        else:
+            lines.append((29, f"{change}   {price}"))
         if extra:
-            lines.append((30, xf + extra + reset))
+            lines.append((27, xf + extra + reset))
         if message:
-            lines.append((30, xlyellow + message + reset))
+            message_row = 27 if fragment else 30
+            lines.append((message_row, xlyellow + message + reset))
     else:
         gold, dust = item_salvage_rewards(item_obj, category)
-        if setting.double_tap_confirmation:
-            gesture = 'Press twice'
-        else:
-            gesture = 'Hold'
+        gesture = {'Single-tap': 'Press once', 'Double-tap': 'Press twice', 'Hold': 'Hold'}[
+            getattr(setting, 'confirmation_method', 'Hold')
+        ]
+        proceeds = f"{format_number(dust)} magic dust" if fragment else f"{format_number(gold)} gold  ·  {format_number(dust)} dust"
         lines = [
             (26, f"{xlred}{bold}⌫ Salvage {item_label}?{reset}"),
-            (28, f"{xf}Returns: {xlyellow}{bold}{format_number(gold)} gold  ·  {format_number(dust)} dust{reset}"),
+            (28, f"{xf}Returns: {xlyellow}{bold}{proceeds}{reset}"),
             (29, f"{xlred}Permanently removes this {item_label}.{reset}"),
             (30, f"{x7}{gesture} Enter/{bind.confirm.upper()} to confirm.{reset}"),
         ]
@@ -1338,34 +1357,53 @@ def draw_weapon_action_menu(item_obj, action, levels=1, message=""):
         print(f"\033[32;5H{fit_text(' ' * max(0, 30 - visible_len(confirm) - 3) + confirm, 30)}{x7}{unbold} · {fit_text(' ' * max(0, 3) + cancel, 30)}", end="")
 
 
+def fragment_browser_details(item_obj):
+    from Scripts.functions import (
+        FRAGMENT_SETS, bold, format_fragment_set_effect, format_fragment_stat, fragment_stat_icon,
+        get_fragment_substats, reset, scale_fragment_bonus, scale_fragment_stat, unbold, x7, xf,
+    )
+
+    details = []
+    for row, (pieces, effects) in enumerate(FRAGMENT_SETS.get(item_obj.set_name, {}).items(), start=26):
+        bonus = ", ".join(format_fragment_set_effect(effect, scale_fragment_bonus(effect, value))
+                          for effect, value in effects.items())
+        label = f"{item_obj.set_name} set · {pieces} pieces"
+        details.append((row, f"{xf}✦ {bold}{label}{unbold}{x7} · {xf}{bonus}{reset}"))
+
+    fields = [
+        (f"{fragment_stat_icon(stat)} Substat", format_fragment_stat(stat, scale_fragment_stat(stat, value), signed=True))
+        for stat, value in get_fragment_substats(item_obj)
+    ]
+    if len(fields) < 3:
+        fields.append(("◇ Next substat", f"Lv {(len(fields) + 1) * 5}"))
+    fields.extend([("", "")] * (4 - len(fields)))
+    return details, (fields[:2], fields[2:])
+
+
 def draw_weapons_menu(items, selected, comparing=(), notice="", hovered=None, shine_offset=0):
     from Scripts.functions import (
-        bind, bold, format_number, game, get_actual_atk, get_actual_defense, inv_active_path, inv_compare_value,
-        player, read, required_player_level_for_item, reset, rgb, setting, unbold, italic, visible_len, x2, x3, x4,
-        x5, x7, x8, x9, xa, xb, xc, xd, xe, xf,
-        xlorange, xlred, xlyellow,
+        bind, bold, format_fragment_stat, format_number, fragment_stat_icon, game, inv_compare_value,
+        item_level_display, item_stat_preview, player, required_player_level_for_item, reset, rgb,
+        setting, unbold, italic, visible_len, x7, x8, xa, xc, xf, xlorange, xlred, xlyellow,
     )
     from Scripts.Screens.terminal_frame import fit_text
     from Scripts.encounters import TRAIT_DESCRIPTIONS
     import textwrap
 
     category = game.sel
+    confirm_key = getattr(bind, "confirm", "enter").upper()
+    equip_hint = "Enter" if confirm_key == "ENTER" else f"Enter/{confirm_key}"
     category_title = CATEGORY_TITLES.get(category, str(category)).strip()
-    if category == 'Weapons':
-        stat_value = get_actual_atk
-    else:
-        stat_value = get_actual_defense
-    if category == 'Weapons':
-        stat_name = 'ATK'
-    else:
-        stat_name = 'DEF'
+    fragment = category == "Fragments"
+    consumable = category == "Consumables"
+    stat_name = "ATK" if category == "Weapons" else "DEF"
     page = (selected - 1) // WEAPONS_PER_PAGE
-    page_count = (len(items) + WEAPONS_PER_PAGE - 1) // WEAPONS_PER_PAGE
-    item_obj = items[selected]
-    item_ink, _ = INVENTORY_RARITY_STYLES.get(item_obj.rarity, (xf, (255, 255, 255)))
-    equipped_id = str(read(inv_active_path(category), default="none")).strip()
-    equipped = equipped_id == str(selected)
-    required_level = required_player_level_for_item(item_obj.level, category)
+    page_count = max(1, (len(items) + WEAPONS_PER_PAGE - 1) // WEAPONS_PER_PAGE)
+    item_obj = items.get(selected)
+    load_error = getattr(item_obj, "load_error", None)
+    equipped_ids = browser_equipped_ids(category)
+    equipped = str(selected) in equipped_ids
+    control_entries = gear_browser_controls(category) if items else ()
 
     gray = tuple(map(int, x7[7:-1].split(";")))
     red = tuple(map(int, xc[7:-1].split(";")))
@@ -1395,7 +1433,7 @@ def draw_weapons_menu(items, selected, comparing=(), notice="", hovered=None, sh
             for row, line in enumerate(axe, start=12):
                 print(f"\033[{row};6H{xf}{line}{reset}", end="")
         else:
-            if category == "Bodywear":
+            if category != "Helmets":
                 art = ("   ___ ___", " /| |/|\\| |\\", "/_| ´ |.` |_\\",
                        "  |   |.  |", "  |   |.  |", "  |___|.__|")
                 start_row = 16
@@ -1403,12 +1441,8 @@ def draw_weapons_menu(items, selected, comparing=(), notice="", hovered=None, sh
                 art = ('     ,~"""~.', '  ,-/       \\-.' , ".' '`._____.'` `.",
                        "`-._         _,-'", "    `--...--'")
                 start_row = 16
-                print(f"\033[14;5H{x7}hjw{reset}", end="")
             for row, line in enumerate(art, start=start_row):
-                if category == 'Helmets':
-                    art_column = 6
-                else:
-                    art_column = 8
+                art_column = 6 if category == "Helmets" else 8
                 print(f"\033[{row};{art_column}H{steel}{line}{reset}", end="")
 
         figure = (
@@ -1417,36 +1451,55 @@ def draw_weapons_menu(items, selected, comparing=(), notice="", hovered=None, sh
             "  ███████", "██   ██", "     ██", "     ██",
             "   ██  ██", " ██      ██",
         )
-        from Scripts.player_colors import color_values
-        character_color = rgb(*color_values(player))
-        if category == 'Bodywear':
+        if category in ("Bodywear", "Fragments", "Consumables"):
             shift = 4
         else:
             if category == 'Helmets':
                 shift = 2
             else:
                 shift = 0
-        for row, line in enumerate(figure, start=10):
-            print(f"\033[{row};{27 - shift}H{character_color}{line}{reset}", end="")
+        for row, (line, figure_ink) in enumerate(zip(figure, portrait_colors(player, len(figure))), start=10):
+            print(f"\033[{row};{27 - shift}H{figure_ink}{line}{reset}", end="")
 
-        rarity = {"08": "common", "02": "rare", "03": "special", "0d": "legendary", "0e": "divine"}.get(item_obj.rarity, "common")
-        type_name = str(getattr(item_obj, "type_raw", "weapon")).lower()
-        crit = format_number(float(getattr(item_obj, "atkcrit", 0)))
-        name = item_obj.name
-        if visible_len(name) > 23 + shift:
-            short_name = ""
-            for char in name:
-                if visible_len(short_name + char) > 20 + shift:
-                    break
-                short_name += char
-            name = short_name.rstrip() + "..."
-        print(f"\033[14;{43 - shift}H{fit_text(xf + bold + inv_type_icon(item_obj) + ' ' + name + reset, 26 + shift)}", end="")
-        summary = [(15, f"{rgb(193, 195, 201)}({rarity} {type_name}){reset}")]
-        stats_row = 17
-        stats = [(stats_row, "⇲", stat_name, format_number(stat_value(item_obj))),
-                 (stats_row + 1, "𐫰", "Crit damage", crit + "%"), (stats_row + 2, "⌬", "Level", str(item_obj.level))]
-        if category != "Weapons":
-            stats = [stats[0], (stats_row + 1, "⌬", "Level", str(item_obj.level))]
+        if item_obj is None:
+            subtitle = ""
+            stats = ()
+            print(f"\033[14;{43 - shift}H{fit_text(xf + bold + 'No fragments', 26 + shift)}", end="")
+        else:
+            name = item_obj.name
+            if visible_len(name) > 23 + shift:
+                short_name = ""
+                for char in name:
+                    if visible_len(short_name + char) > 20 + shift:
+                        break
+                    short_name += char
+                name = short_name.rstrip() + "..."
+            print(f"\033[14;{43 - shift}H{fit_text(xf + bold + inv_type_icon(item_obj) + ' ' + name + reset, 26 + shift)}", end="")
+            if load_error:
+                subtitle = ""
+                stats = ()
+            elif fragment:
+                subtitle = f"({item_obj.set_name} set · {item_obj.slot})"
+                main = format_fragment_stat(item_obj.main_stat, item_stat_preview(item_obj, category, item_obj.level), signed=True)
+                required = required_player_level_for_item(item_obj.level, category)
+                stats = [(17, fragment_stat_icon(item_obj.main_stat), "Main", main),
+                         (18, "⌬", "Level", item_level_display(item_obj, category)),
+                         (19, "⌬", "Requires", f"Lv {required}")]
+            elif consumable:
+                subtitle = "(single-use potion)"
+                stats = [(17, "▣", "Owned", format_number(item_obj.quantity)),
+                         (18, "✚", "HP restored", f"{HEALING_POTION_HEAL_PERCENT}%")]
+            else:
+                rarity = {"08": "common", "02": "rare", "03": "special", "0d": "legendary", "0e": "divine"}.get(item_obj.rarity, "common")
+                type_name = str(getattr(item_obj, "type_raw", "weapon")).lower()
+                subtitle = f"({rarity} {type_name})"
+                value = item_stat_preview(item_obj, category, item_obj.level)
+                stats = [(17, "⇲", stat_name, format_number(value))]
+                if category == "Weapons":
+                    crit = format_number(float(getattr(item_obj, "atkcrit", 0)))
+                    stats.append((18, "𐫰", "Crit damage", crit + "%"))
+                stats.append((17 + len(stats), "⌬", "Level", str(item_obj.level)))
+        summary = [(15, f"{rgb(193, 195, 201)}{subtitle}{reset}")]
         new_counts = []
         for (listed___, listed_icon, listed_label, listed___) in stats:
             new_counts.append(max(1, 13 - visible_len(listed_icon + ' ' + listed_label)) + 2 + (1 if listed_label != 'Crit damage' and category == 'Weapons' else 0))
@@ -1457,11 +1510,12 @@ def draw_weapons_menu(items, selected, comparing=(), notice="", hovered=None, sh
                 new_counts.append(listed_count + 1)
             counts = new_counts
         for (row, icon, label, value), count in zip(stats, counts):
-            dashes = "." * count
+            room = 26 + shift - visible_len(f"{icon} {label}{value}")
+            dashes = "." * min(count, max(1, room))
             summary.append((row, f"{xf}{icon} {rgb(255, 219, 187)}{label}{x8}{dashes}{xlyellow}{bold}{value}{reset}"))
-        status_row = stats[-1][0] + 2
+        status_row = stats[-1][0] + 2 if stats else 20
         statuses = []
-        if equipped:
+        if equipped and not load_error:
             statuses.append(f"✅ {rgb(170, 225, 184)}{bold}Equipped{reset}")
         if int(getattr(item_obj, "locked", 0)):
             statuses.append(f"🔒 {rgb(242, 169, 169)}{bold}Locked{reset}")
@@ -1469,30 +1523,44 @@ def draw_weapons_menu(items, selected, comparing=(), notice="", hovered=None, sh
         for row, text in summary:
             print(f"\033[{row};{43 - shift}H{fit_text(text, 26 + shift)}", end="")
 
-        ability = str(item_obj.ability or "None").strip()
-        ability_text = TRAIT_DESCRIPTIONS.get(ability, ability)
-        special_descriptions = {
-            "Befriend a Shark in 30 Days": "A phantom shark attacks after you. Phantom beings cannot be killed.",
-            "Krita User Manual": "Hits make the enemy dizzy permanently. Each stack slows it by 1% and increases damage taken by 1%.",
-            "Wand of Galanb III.": "Three phantom pigeons aid you. Each inflicts two turns of bleeding every turn.",
-        }
-        ability_text = special_descriptions.get(item_obj.name, ability_text)
-        ability_lines = textwrap.wrap("✦ Ability: " + ability_text, 63)
-        if len(ability_lines) > 2:
-            ability_lines = ability_lines[:2]
-            ability_lines[-1] = ability_lines[-1][:60].rstrip() + "..."
-        new_details = []
-        for (listed_index, listed_line) in enumerate(ability_lines):
-            new_details.append((26 + listed_index, xf + (listed_line.replace('Ability:', bold + 'Ability:' + unbold, 1) if listed_index == 0 else listed_line) + reset))
-        details = new_details
+        advanced = ()
+        if load_error:
+            details = [(26, xlred + load_error + reset)]
+        elif item_obj is None:
+            details = [(26, f"{xf}Equip fragments in Bracelet, Necklace and Ring slots.{reset}")]
+        elif consumable:
+            details = [
+                (26, f"{xf}✦ {bold}Effect:{unbold} Restores {HEALING_POTION_HEAL_PERCENT}% of your maximum HP.{reset}"),
+                (27, f"{x7}Potion use is currently unavailable in battle.{reset}"),
+            ]
+        elif fragment:
+            details, advanced = fragment_browser_details(item_obj)
+        else:
+            required_level = required_player_level_for_item(item_obj.level, category)
+            ability = str(item_obj.ability or "None").strip()
+            ability_text = TRAIT_DESCRIPTIONS.get(ability, ability)
+            special_descriptions = {
+                "Befriend a Shark in 30 Days": "A phantom shark attacks after you. Phantom beings cannot be killed.",
+                "Krita User Manual": "Hits make the enemy dizzy permanently. Each stack slows it by 1% and increases damage taken by 1%.",
+                "Wand of Galanb III.": "Three phantom pigeons aid you. Each inflicts two turns of bleeding every turn.",
+            }
+            ability_text = special_descriptions.get(item_obj.name, ability_text)
+            ability_lines = textwrap.wrap("✦ Ability: " + ability_text, 63)
+            if len(ability_lines) > 2:
+                ability_lines = ability_lines[:2]
+                ability_lines[-1] = ability_lines[-1][:60].rstrip() + "..."
+            new_details = []
+            for (listed_index, listed_line) in enumerate(ability_lines):
+                new_details.append((26 + listed_index, xf + (listed_line.replace('Ability:', bold + 'Ability:' + unbold, 1) if listed_index == 0 else listed_line) + reset))
+            details = new_details
 
-        growth = format_number(float(getattr(item_obj, "level_power", 0)) * 100) + "%/level"
-        advanced = [
-            (("⇲ Base " + stat_name, format_number(getattr(item_obj, "atk" if category == "Weapons" else "defense", 0))), ("↗ Growth", growth)),
-            (("⌬ Required Lv", str(required_level)), ("✦ Refinement", f"{getattr(item_obj, 'refine', 0)}/{WEAPON_REFINEMENT_MAX}")),
-        ]
-        if category != "Weapons":
-            advanced[1] = (advanced[1][0], ("", ""))
+            growth = format_number(float(getattr(item_obj, "level_power", 0)) * 100) + "%/level"
+            advanced = [
+                (("⇲ Base " + stat_name, format_number(getattr(item_obj, "atk" if category == "Weapons" else "defense", 0))), ("↗ Growth", growth)),
+                (("⌬ Required Lv", str(required_level)), ("✦ Refinement", f"{getattr(item_obj, 'refine', 0)}/{WEAPON_REFINEMENT_MAX}")),
+            ]
+            if category != "Weapons":
+                advanced[1] = (advanced[1][0], ("", ""))
         new_counts = []
         for listed_fields in advanced:
             for (listed_label, listed__) in listed_fields:
@@ -1507,14 +1575,15 @@ def draw_weapons_menu(items, selected, comparing=(), notice="", hovered=None, sh
             columns = []
             for label, value in fields:
                 if label:
-                    dashes = '.' * (max(1, 15 - visible_len(label)) + 2 + extra)
+                    preferred = max(1, 15 - visible_len(label)) + 2 + extra
+                    dashes = "." * min(preferred, max(1, 30 - visible_len(label + value)))
                 else:
                     dashes = ''
                 columns.append(fit_text(f"{rgb(255, 219, 187)}{label}{x8}{dashes}{xlyellow}{bold}{value}{reset}", 30))
             details.append((row, "   ".join(columns)))
         details.append((30, f"{xlorange}{notice}{reset}"))
         control_parts = []
-        for key_label, action in (("Enter", "Equip"), ("U", "Upgrade"), ("⌫", "Salvage"), ("Space", "Compare"), ("L", "Lock")):
+        for key_label, action, _ in control_entries:
             control_parts.append(f"{xlorange}{bold}{key_label}{unbold} {xf}{italic}{action}{reset}")
         controls = f"{x7}{unbold} · ".join(control_parts) + reset
         control_padding = ""
@@ -1561,8 +1630,15 @@ def draw_weapons_menu(items, selected, comparing=(), notice="", hovered=None, sh
         back = f"{xlred}{bold}[{bind.back.upper()}] ← 🏠 Back to inventory{reset}"
         print(f"\033[34;3H{edges[34]}│ {fit_text(back, 65)}{edges[34]} │{reset}", end="")
 
-        print(f"\033[5;74H{fit_text(f'{xf}{bold}{category_title} → Page {page + 1}/{page_count} (items: {len(items)})', 51)}", end="")
-        print(f"\033[6;74H{fit_text(f'{x7}↑ ↓ choose · Enter equips · ← → pages', 51)}", end="")
+        item_count = item_obj.quantity if consumable else len(items)
+        print(f"\033[5;74H{fit_text(f'{xf}{bold}{category_title} → Page {page + 1}/{page_count} (items: {format_number(item_count)})', 51)}", end="")
+        if control_entries:
+            hint = f"↑ ↓ choose · {equip_hint} equips · ← → pages"
+        elif consumable:
+            hint = "↑ ↓ inspect · ← → pages"
+        else:
+            hint = ""
+        print(f"\033[6;74H{fit_text(x7 + hint, 51)}", end="")
         for slot in range(WEAPONS_PER_PAGE):
             row = 8 + slot * 3
             item_id = page * WEAPONS_PER_PAGE + slot + 1
@@ -1578,7 +1654,7 @@ def draw_weapons_menu(items, selected, comparing=(), notice="", hovered=None, sh
                 border = x7
             if item_id == hovered and not chosen:
                 border = rgb(*(round(value * 0.55 + 190 * 0.45) for value in values))
-            label = weapon_card_line(items[item_id], item_id, chosen, shine_offset, hovered=item_id == hovered, equipped=str(item_id) == equipped_id)
+            label = weapon_card_line(items[item_id], item_id, chosen, shine_offset, hovered=item_id == hovered, equipped=str(item_id) in equipped_ids)
             print(f"\033[{row};74H{border}╭{'─' * 49}╮{reset}", end="")
             print(f"\033[{row + 1};74H{border}│ {label}{border} │{reset}", end="")
             print(f"\033[{row + 2};74H{border}╰{'─' * 49}╯{reset}", end="")
@@ -1588,37 +1664,64 @@ def draw_weapons_menu(items, selected, comparing=(), notice="", hovered=None, sh
 def weapons_menu():
     from Scripts.functions import (
         animations_enabled, bind, cls, cursor, d, duplicate_inventory_item, game,
-        inv_active_path, load_item, menu_navigation_key, player, read,
+        inv_active_path, inv_category_supports_comparison, inventory_item_is_protected, load_item,
+        menu_navigation_key, player, read,
         refresh_player_core_stats, remove_inventory_item, save_item, setting, sound,
         required_player_level_for_item, update,
     )
 
     category = game.sel
+    confirm_key = getattr(bind, "confirm", "enter").lower()
     d.inventory_action_mode = "inventory"
-    d.length = inventory_item_count(category)
-    if not d.length:
-        game.goto = noitems
-        return
-    new_items = {}
-    for listed_item_id in range(1, d.length + 1):
-        new_items[listed_item_id] = copy(load_item(listed_item_id, category))
-    items = new_items
+    consumable = category == "Consumables"
+    items, id_map = {}, {}
+    if consumable:
+        items[1] = SimpleNamespace(name="Healing Potion", rarity="03", type_raw="potion",
+                                   quantity=max(0, int(getattr(player, "healing_potions", 0))))
+        d.length = len(items)
+    else:
+        id_map = sort_item_category(
+            PROJECT_ROOT / "Items", category, "Off", "Ascending",
+            before_change=lambda path: backup_before_write(
+                PROJECT_ROOT, path, "", getattr(setting, "backup_count", 3)
+            ),
+        )
+        d.length = inventory_item_count(category)
+        if not d.length and category != "Fragments":
+            game.goto = noitems
+            return
+        for listed_item_id in range(1, d.length + 1):
+            try:
+                items[listed_item_id] = copy(load_item(listed_item_id, category))
+            except (OSError, ValueError, TypeError, OverflowError):
+                filename = f"item{listed_item_id}.txt"
+                items[listed_item_id] = SimpleNamespace(
+                    name=f"Unreadable gear #{listed_item_id}", rarity="", level=0, type_raw="!", ability="",
+                    load_error=f"Cannot open {category}/{filename}. The file was kept.",
+                )
+    controls = gear_browser_controls(category) if items else ()
+    control_hint = " · ".join(f"{label} {action}" for label, action, _ in controls)
+    can_compare = inv_category_supports_comparison(category)
     remembered = 1
-    if setting.remember_last_inventory_selection:
+    if not consumable and getattr(setting, "remember_last_inventory_selection", False):
         remembered = setting.inventory_last_selections.get(category, 1)
     selected = getattr(d, "preserved_item_id", None) or remembered
     d.preserved_item_id = None
-    selected = max(1, min(int(selected), d.length))
+    selected = int(selected)
+    selected = max(1, min(id_map.get(selected, selected), d.length))
     comparing = []
-    notice = ""
+    notice = getattr(d, "inventory_result", "")
+    d.inventory_result = ""
     hovered = None
     redraw = True
     cls()
     cursor(False)
-    title = render_ansi_title(GEAR_TITLE_ART[category], 2, 69, (240, 232, 158) if category == "Weapons" else (82, 133, 183))
+    art = GEAR_TITLE_ART.get(category, GEAR_TITLE_ART["Weapons"])
+    accent = (82, 133, 183) if category in ("Bodywear", "Helmets") else (240, 232, 158)
+    title = render_ansi_title(art, 2, 69, accent)
     title = re.sub(r"\x1b\[(\d+);(\d+)H", lambda match: f"\x1b[{match[1]};{int(match[2]) + 2}H", title)
     print(title, end="", flush=True)
-    equipped_id = str(read(inv_active_path(category), default="none")).strip()
+    equipped_ids = browser_equipped_ids(category)
     shine_started = time.monotonic()
     last_shine_frame = 0
     while True:
@@ -1632,9 +1735,9 @@ def weapons_menu():
             draw_weapons_menu(items, selected, comparing, notice, hovered, shine_offset)
             redraw = False
             last_shine_frame = now
-        animate = animations_enabled() and getattr(setting, "text_shine", True)
+        animate = bool(items) and animations_enabled() and getattr(setting, "text_shine", True)
         if animate and now - last_shine_frame >= 1 / 30:
-            label = weapon_card_line(items[selected], selected, True, shine_offset, equipped=str(selected) == equipped_id)
+            label = weapon_card_line(items[selected], selected, True, shine_offset, equipped=str(selected) in equipped_ids)
             row = 9 + (selected - begin) * 3
             with terminal_frame():
                 print(f"\033[{row};76H{label}", end="")
@@ -1681,9 +1784,10 @@ def weapons_menu():
             elif event == "down" and pressed.get("button") == "left" and y == 31:
                 target = selected
                 action = None
-                for label, shortcut in (("Enter Equip", "enter"), ("U Upgrade", "u"), ("⌫ Salvage", "backspace"), ("Space Compare", "space"), ("L Lock", "l")):
-                    start = 4 + WEAPON_CONTROL_HINT.index(label)
-                    if start <= x < start + len(label):
+                for label, name, shortcut in controls:
+                    text = f"{label} {name}"
+                    start = 4 + control_hint.index(text)
+                    if start <= x < start + len(text):
                         action = shortcut
                         break
                 if action is None:
@@ -1701,13 +1805,17 @@ def weapons_menu():
                 continue
         if not isinstance(pressed, str):
             continue
-        pressed = menu_navigation_key(pressed.lower())
+        pressed = pressed.lower()
+        if pressed not in (confirm_key, "esc", bind.back.lower()):
+            pressed = menu_navigation_key(pressed)
+        if pressed == "ctrl/x" and setting.debug_shortcuts:
+            pressed = "backspace"
         target = selected
         if pressed == "up":
             target = max(begin, selected - 1)
         elif pressed == "down":
-            target = min(end, selected + 1)
-        elif pressed == "left":
+            target = max(begin, min(end, selected + 1))
+        elif pressed == "left" and not consumable:
             target = max(1, begin - WEAPONS_PER_PAGE)
         elif pressed == "right" and end < d.length:
             target = end + 1
@@ -1718,31 +1826,37 @@ def weapons_menu():
                 slot = int(pressed)
             if slot <= WEAPONS_PER_PAGE and begin + slot - 1 <= end:
                 target = begin + slot - 1
-        elif pressed in (bind.back.lower(), "esc"):
-            if setting.remember_last_inventory_selection:
+        elif pressed in (bind.back.lower(), "esc") or (consumable and pressed == "left"):
+            if not consumable and getattr(setting, "remember_last_inventory_selection", False):
                 selections = dict(setting.inventory_last_selections)
                 selections[category] = selected
                 setting.inventory_last_selections = selections
             game.goto = inventory
             return
-        elif pressed == "enter":
+        elif not controls:
+            continue
+        elif getattr(items[selected], "load_error", None) and pressed in (
+            "enter", confirm_key, "l", "space", "u", "backspace", "ctrl/d", "ctrl/x", "e",
+        ):
+            sound("error2")
+        elif pressed in ("enter", confirm_key):
             if time.monotonic() < getattr(d, "inventory_equip_blocked_until", 0):
                 continue
             item_obj = items[selected]
             required = required_player_level_for_item(item_obj.level, category)
             if required > player.level:
-                notice = ""
+                notice = f"Requires level {required}. You are level {player.level}."
                 sound("error2")
             else:
                 path = inv_active_path(category, item_obj)
-                equipped = str(read(path, default="none")).strip() == str(selected)
+                previous_id = str(read(path, default="none")).strip()
+                equipped = previous_id == str(selected)
                 update(path, "none" if equipped else selected)
                 refresh_player_core_stats()
-                if equipped:
-                    equipped_id = 'none'
-                else:
-                    equipped_id = str(selected)
-                notice = ""
+                equipped_ids.discard(previous_id)
+                if not equipped:
+                    equipped_ids.add(str(selected))
+                notice = "Unequipped." if equipped else "Equipped."
                 if not equipped:
                     sound("equip_1")
             redraw = True
@@ -1751,9 +1865,10 @@ def weapons_menu():
             item_obj.locked = 0 if int(getattr(item_obj, "locked", 0)) else 1
             save_item(selected, category)
             items[selected] = copy(item_obj)
+            notice = "Locked." if item_obj.locked else "Unlocked."
             sound("lock 1")
             redraw = True
-        elif pressed == "space":
+        elif pressed == "space" and can_compare:
             if len(comparing) == 2:
                 comparing.clear()
             if selected in comparing:
@@ -1766,6 +1881,11 @@ def weapons_menu():
         elif pressed in ("u", "backspace"):
             if pressed == "backspace" and int(getattr(items[selected], "locked", 0)):
                 notice = "Unlock this item before salvaging it."
+                sound("error2")
+                redraw = True
+                continue
+            if pressed == "backspace" and inventory_item_is_protected(selected, category):
+                notice = "Unequip this item before salvaging it."
                 sound("error2")
                 redraw = True
                 continue
@@ -1782,12 +1902,8 @@ def weapons_menu():
             d.preserved_item_id = max(1, min(d.currsel, d.length))
             game.goto = inventory_prep
             return
-        elif setting.debug_shortcuts and pressed in ("ctrl/d", "ctrl/x"):
-            if pressed == 'ctrl/d':
-                changed = duplicate_inventory_item(selected, category, d.length)
-            else:
-                changed = remove_inventory_item(selected, category, d.length)
-            if changed:
+        elif setting.debug_shortcuts and pressed == "ctrl/d":
+            if duplicate_inventory_item(selected, category, d.length):
                 d.preserved_item_id = selected
                 game.goto = inventory_prep
                 return
@@ -1810,7 +1926,7 @@ def inventory_prep():
     )
 
 
-    if game.sel in ("Weapons", "Bodywear", "Helmets") and not getattr(d, "weapon_legacy_action", False):
+    if game.sel in ("Weapons", "Bodywear", "Helmets", "Fragments") and not getattr(d, "weapon_legacy_action", False):
         game.goto = weapons_menu
         return
 
@@ -1892,24 +2008,25 @@ def inventory_prep():
 
 
     print(f"{x8}",end="")
-    print(f"{player.color}               {x8} ╭───────────────────────────────────────────┬─────────────────────────────────────────────────╮")
-    print(f"{player.color}               {x8} │                                           │                                                 │")
-    print(f"{player.color}      ██████   {x8} ├───────────────────────────────────────────┼─────────────────────────────────────────────────┤")
-    print(f"{player.color}    ██      ██ {x8} │                                           │                                                 │")
-    print(f"{player.color}    ██ •  • ██ {x8} │                                           │                                                 │")
-    print(f"{player.color}    ██      ██ {x8} │                                           │                                                 │")
-    print(f"{player.color}      ██████   {x8} │                                           │                                                 │")
-    print(f"{player.color}        ██  ██ {x8} │                                           │                                                 │")
-    print(f"{player.color}  ██    ██   ██{x8} │                                           │                                                 │")
-    print(f"{player.color}    ██  ██  ██ {x8} │                                           │                                                 │")
-    print(f"{player.color}      ██████   {x8} │                                           │                                                 │")
-    print(f"{player.color}        ██     {x8} │                                           │                                                 │")
-    print(f"{player.color}        ██     {x8} │                                           │                                                 │")
-    print(f"{player.color}        ██     {x8} │                                           │                                                 │")
-    print(f"{player.color}      ██  ██   {x8} │                                           │                                                 │")
-    print(f"{player.color}    ██      ██ {x8} ├───────────────────────────────────────────┼─────────────────────────────────────────────────┤")
-    print(f"{player.color}               {x8} │                                           │                                                 │")
-    print(f"{player.color}               {x8} ╰───────────────────────────────────────────┴─────────────────────────────────────────────────╯\033[0m")
+    portrait_ink = portrait_colors(player, 14)
+    print(f"               {x8} ╭───────────────────────────────────────────┬─────────────────────────────────────────────────╮")
+    print(f"               {x8} │                                           │                                                 │")
+    print(f"{portrait_ink[0]}      ██████   {x8} ├───────────────────────────────────────────┼─────────────────────────────────────────────────┤")
+    print(f"{portrait_ink[1]}    ██      ██ {x8} │                                           │                                                 │")
+    print(f"{portrait_ink[2]}    ██ •  • ██ {x8} │                                           │                                                 │")
+    print(f"{portrait_ink[3]}    ██      ██ {x8} │                                           │                                                 │")
+    print(f"{portrait_ink[4]}      ██████   {x8} │                                           │                                                 │")
+    print(f"{portrait_ink[5]}        ██  ██ {x8} │                                           │                                                 │")
+    print(f"{portrait_ink[6]}  ██    ██   ██{x8} │                                           │                                                 │")
+    print(f"{portrait_ink[7]}    ██  ██  ██ {x8} │                                           │                                                 │")
+    print(f"{portrait_ink[8]}      ██████   {x8} │                                           │                                                 │")
+    print(f"{portrait_ink[9]}        ██     {x8} │                                           │                                                 │")
+    print(f"{portrait_ink[10]}        ██     {x8} │                                           │                                                 │")
+    print(f"{portrait_ink[11]}        ██     {x8} │                                           │                                                 │")
+    print(f"{portrait_ink[12]}      ██  ██   {x8} │                                           │                                                 │")
+    print(f"{portrait_ink[13]}    ██      ██ {x8} ├───────────────────────────────────────────┼─────────────────────────────────────────────────┤")
+    print(f"               {x8} │                                           │                                                 │")
+    print(f"               {x8} ╰───────────────────────────────────────────┴─────────────────────────────────────────────────╯\033[0m")
 
 
     print(f"{reset}\033[16;19H🔱 {bold}{xlorange}{category_title} {xlyellow}{unbold}→ {xlorange}{bold}Page {bold}{d.page + 1} {unbold}{x7}(items: {xf}{bold}{d.length}{x7}{unbold}){reset}")
@@ -2160,16 +2277,10 @@ def inventory_waitkey():
 
 
         elif setting.debug_shortcuts and k == "ctrl/x":
-            if remove_inventory_item(d.currsel, game.sel, d.length):
-                d.length -= 1
-                sound("pop_1")
-                if d.length <= 0:
-                    game.goto = noitems
-                else:
-                    game.goto = reload_items
-                    d.preserved_item_id = max(1, min(d.currsel, d.length))
+            if delete_selected_item():
                 return
-            sound("error2")
+            continue
+
 
 
         elif k == "backspace":
@@ -2418,7 +2529,7 @@ def displaynewsel():
     )
 
 
-    if getattr(d, "weapon_dialog_items", None) is not None and game.sel in ("Weapons", "Bodywear", "Helmets"):
+    if getattr(d, "weapon_dialog_items", None) is not None:
         items = d.weapon_dialog_items
         items[d.currsel] = copy(load_item(d.currsel, game.sel))
         draw_weapons_menu(items, d.currsel)

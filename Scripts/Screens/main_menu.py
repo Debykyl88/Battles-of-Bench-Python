@@ -407,7 +407,7 @@ def level_tester():
                  max_len=3, cancelable=True)
     if level is not None:
         xpneeded = 25
-        for previous_level in range(2, level):
+        for previous_level in range(2, min(level + 1, CHARACTER_MAX_LEVEL)):
             xpneeded = round(xpneeded + 15 + previous_level / 4)
         player.level = level
         player.xp = 0
@@ -548,9 +548,7 @@ def mainmenu():
         if not isinstance(k, str):
             continue
         if k.lower() == "b":
-            sound("map_locked")
-            screen_wipe("normal", 10)
-            game.goto = battle_under_construction
+            game.goto = battle
             return
         if k.lower() == "1":
             sound("door1")

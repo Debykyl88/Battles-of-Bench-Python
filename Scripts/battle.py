@@ -2,8 +2,8 @@ import re
 
 
 def apply_difficulty(enemy, difficulty):
-    strength = (0.75, 1.0, 1.25, 1.25)[difficulty]
-    speed = (0.9, 1.0, 1.1, 1.1)[difficulty]
+    strength = (0.75, 1.0, 1.25, 1.5)[difficulty]
+    speed = (0.9, 1.0, 1.1, 1.2)[difficulty]
     enemy.difficulty = ("Easy", "Normal", "Hard", "Extreme")[difficulty]
     if difficulty == 1:
         return
@@ -33,3 +33,12 @@ def short_action_log(text):
         line = line.replace("are not available yet.", "unavailable.")
         lines.append(line)
     return lines[-4:]
+
+
+def initiative(player_av, enemy_av, player_speed, enemy_speed, slow):
+    """Advance both gauges until the next fighter can move."""
+    speeds = (max(1, player_speed * (.85 if slow else 1)), max(1, enemy_speed))
+    waits = [max(0, (100 - av) / speed) for av, speed in zip((player_av, enemy_av), speeds)]
+    elapsed = min(waits)
+    hero = waits[0] <= waits[1] + 1e-10
+    return hero, player_av + elapsed * speeds[0] - 100 * hero, enemy_av + elapsed * speeds[1] - 100 * (not hero)

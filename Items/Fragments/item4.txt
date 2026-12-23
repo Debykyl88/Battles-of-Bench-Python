@@ -1,1 +1,0 @@
-Ring;;Atlas Ring;;1;;DEF;;10;;Titan;;0

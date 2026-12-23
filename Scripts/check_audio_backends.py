@@ -60,7 +60,7 @@ class AudioChecks(unittest.TestCase):
             self.assertEqual(self.settings.read_bytes(), saved)
             self.save(music=4, master=5)
             audio.set_external_music_playing(False)
-            self.assertAlmostEqual(audio.get_volume("music"), 0.2)
+            self.assertAlmostEqual(audio.get_volume("music"), 0.2 * audio.AUDIO_OUTPUT_HEADROOM)
 
     def test_other_player_mute_also_covers_outgoing_crossfade_music(self):
         incoming = object()
@@ -80,12 +80,12 @@ class AudioChecks(unittest.TestCase):
         self.save(music=8, mute_music_for_other_apps=False)
         with patch.object(audio, "refresh_audio_settings"):
             audio.set_external_music_playing(True)
-            self.assertEqual(audio.get_volume("music"), 0.8)
+            self.assertEqual(audio.get_volume("music"), 0.8 * audio.AUDIO_OUTPUT_HEADROOM)
             self.save(music=8, mute_music_for_other_apps=True)
             audio._settings_preview["music"] = 3
             self.assertEqual(audio.get_volume("music"), 0)
             audio.set_external_music_playing(False)
-            self.assertEqual(audio.get_volume("music"), 0.3)
+            self.assertEqual(audio.get_volume("music"), 0.3 * audio.AUDIO_OUTPUT_HEADROOM)
             self.assertEqual(audio._settings_preview, {"music": 3})
 
     def test_player_watcher_reads_playback_and_recovers_from_errors(self):
@@ -154,10 +154,11 @@ class AudioChecks(unittest.TestCase):
         bundle_id = b"org.python.python"
         self.assertFalse(check())
 
-    def test_schema_keeps_directional_sound_without_apple_mode(self):
+    def test_schema_removes_directional_sound_and_dialogue_volume(self):
         self.assertNotIn("audio_mode", PERSISTENT_DEFAULTS)
         self.assertNotIn("audio_mode", SETTINGS_BY_ATTR)
-        self.assertEqual(SETTINGS_BY_ATTR["spatial"]["name"], "Directional sound cues")
+        self.assertNotIn("spatial", SETTINGS_BY_ATTR)
+        self.assertNotIn("dialogue", SETTINGS_BY_ATTR)
 
     def test_cache_eviction_is_lossless_and_honors_recency(self):
         cache = audio.SoundCache(8)
@@ -178,12 +179,12 @@ class AudioChecks(unittest.TestCase):
 
     def test_settings_reuse_and_partial_write_keep_previous_gain(self):
         self.save(master=5, sfx=8, spatial=True)
-        self.assertEqual(audio.get_volume("sfx"), 0.4)
+        self.assertEqual(audio.get_volume("sfx"), 0.4 * audio.AUDIO_OUTPUT_HEADROOM)
         with patch("builtins.open", side_effect=AssertionError("Settings were reread")):
-            self.assertTrue(audio.spatial_audio_enabled())
-            self.assertEqual(audio.get_volume("sfx"), 0.4)
+            self.assertFalse(audio.spatial_audio_enabled())
+            self.assertEqual(audio.get_volume("sfx"), 0.4 * audio.AUDIO_OUTPUT_HEADROOM)
         self.settings.write_text('{"master":')
-        self.assertEqual(audio.get_volume("sfx"), 0.4)
+        self.assertEqual(audio.get_volume("sfx"), 0.4 * audio.AUDIO_OUTPUT_HEADROOM)
         self.save(disable_audio_completely=True)
         self.assertEqual(audio.get_volume("music"), 0)
 
@@ -192,12 +193,12 @@ class AudioChecks(unittest.TestCase):
         saved = self.settings.read_bytes()
         with patch.object(audio.pygame.mixer.music, "set_volume") as set_volume:
             audio.handle_udp_command("PREVIEW_AUDIO music 8")
-            set_volume.assert_called_with(0.8)
-            self.assertEqual(audio.get_volume("music"), 0.8)
+            set_volume.assert_called_with(0.8 * audio.AUDIO_OUTPUT_HEADROOM)
+            self.assertEqual(audio.get_volume("music"), 0.8 * audio.AUDIO_OUTPUT_HEADROOM)
             self.assertEqual(self.settings.read_bytes(), saved)
             audio.handle_udp_command("REFRESH_AUDIO")
-            set_volume.assert_called_with(0.3)
-            self.assertEqual(audio.get_volume("music"), 0.3)
+            set_volume.assert_called_with(0.3 * audio.AUDIO_OUTPUT_HEADROOM)
+            self.assertEqual(audio.get_volume("music"), 0.3 * audio.AUDIO_OUTPUT_HEADROOM)
 
 
     def test_volume_preview_rejects_bad_values_without_changing_gain(self):
@@ -206,7 +207,7 @@ class AudioChecks(unittest.TestCase):
                         "PREVIEW_AUDIO music -1", "PREVIEW_AUDIO audio_mode 5",
                         "PREVIEW_AUDIO music nope", "PREVIEW_AUDIO music"):
             self.assertFalse(audio.preview_audio_settings(command))
-        self.assertEqual(audio.get_volume("music"), 0.3)
+        self.assertEqual(audio.get_volume("music"), 0.3 * audio.AUDIO_OUTPUT_HEADROOM)
 
 
     def test_pcm_cache_hit_does_not_wait_for_decoder_lock(self):
@@ -257,16 +258,16 @@ class AudioChecks(unittest.TestCase):
         channel, sound, start = audio.ambient_fades["ambient_test"]
         self.assertEqual(channel.get_volume(), 0)
         audio.update_standard_fades(start + 1.5)
-        self.assertAlmostEqual(channel.get_volume(), 0.5, delta=0.01)
+        self.assertAlmostEqual(channel.get_volume(), 0.5 * audio.AUDIO_OUTPUT_HEADROOM, delta=0.01)
         self.save(master=5, ambient=4)
         audio.update_standard_fades(start + 1.5)
-        self.assertAlmostEqual(channel.get_volume(), 0.1, delta=0.01)
+        self.assertAlmostEqual(channel.get_volume(), 0.1 * audio.AUDIO_OUTPUT_HEADROOM, delta=0.01)
         self.save(disable_audio_completely=True)
         audio.update_standard_fades(start + 2)
         self.assertEqual(channel.get_volume(), 0)
         self.save(master=5, ambient=4)
         audio.update_standard_fades(start + 4)
-        self.assertAlmostEqual(channel.get_volume(), 0.2, delta=0.01)
+        self.assertAlmostEqual(channel.get_volume(), 0.2 * audio.AUDIO_OUTPUT_HEADROOM, delta=0.01)
         # File is only 100ms; channel remains busy beyond its natural end.
         import time
         time.sleep(0.15)
@@ -321,12 +322,12 @@ class AudioChecks(unittest.TestCase):
         self.assertEqual(duration, 2)
         self.assertEqual(audio.pygame.mixer.music.get_volume(), 0)
         audio.update_standard_fades(start + 1)
-        self.assertAlmostEqual(audio.pygame.mixer.music.get_volume(), 0.5, delta=0.01)
+        self.assertAlmostEqual(audio.pygame.mixer.music.get_volume(), 0.5 * audio.AUDIO_OUTPUT_HEADROOM, delta=0.01)
         self.save(master=5, music=4)
         audio.refresh_audio_settings()
         self.assertLess(audio.pygame.mixer.music.get_volume(), 0.2)
         audio.update_standard_fades(start + 2)
-        self.assertAlmostEqual(audio.pygame.mixer.music.get_volume(), 0.2, delta=0.01)
+        self.assertAlmostEqual(audio.pygame.mixer.music.get_volume(), 0.2 * audio.AUDIO_OUTPUT_HEADROOM, delta=0.01)
         audio.stop_music()
         self.assertIsNone(audio.music_fade)
 
