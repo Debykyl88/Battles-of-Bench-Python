@@ -6,7 +6,7 @@ import random
 import re
 import time
 
-from Scripts import functions as game
+from Scripts import awakening, functions as game
 from Scripts.console_input import key
 from Scripts.Screens import gear_scene as scene
 from Scripts.Screens.armoury import armoury, armoury_walls
@@ -132,6 +132,26 @@ class GearDialog:
             "stage": preview["current_stage"], "maximum": game.WEAPON_REFINEMENT_MAX, "cost": preview["dust_cost"], "wallet": game.player.dust,
             "gains": (("ATK", game.format_number(game.get_actual_atk(item)), game.format_number(preview["target_actual_atk"])),
                       ("Crit DMG", f"{game.compact_number(getattr(item, 'atkcrit', 0))}%", f"{game.compact_number(preview['target_crit_damage'])}%")),
+            **self._awaken(item),
+        }
+
+    def _awaken(self, item):
+        """What a finished weapon can still become."""
+        effect = awakening.effect_of(item)
+        if effect is not None:
+            return {"awake": effect}
+        if not awakening.ready(item):
+            return {}
+        rarity, atk, critical = awakening.after(item)
+        player, number = game.player, game.format_number
+        return {
+            "awaken": {
+                "rarity": awakening.NAMES[rarity], "waiting": bool(awakening.waiting(item)),
+                "price": ((f"◆ {awakening.GEMS} gems", player.gems >= awakening.GEMS), (f"◈ {number(awakening.GOLD)} gold", player.money >= awakening.GOLD),
+                          (f"✦ {number(awakening.DUST)} dust", player.dust >= awakening.DUST)),
+            },
+            "gains": (("ATK", number(game.get_actual_atk(item)), number(round(atk * (1 + float(item.level_power)) ** item.level))),
+                      ("Crit DMG", f"{game.compact_number(item.atkcrit)}%", f"{game.compact_number(critical)}%")),
         }
 
     def _delete(self, item, _levels):
@@ -201,7 +221,7 @@ class GearDialog:
         # New substats follow the blow of an upgrade.
         reveal = None if t is None or self.effect != "strike" or not self.new else t - scene.strike_length(self.gained)
         if action == "refine" and self.effect != "strike":
-            picture = scene.refine_scene(self.category, facts["tint"], facts["stage"], clock, t, self.item)
+            picture = scene.refine_scene(self.category, facts["tint"], facts["stage"], clock, t, self.item, red="awaken" in facts or "awake" in facts)
         else:
             # The blow that reached the last level still finishes in the forge.
             before = self.previous if self.effect == "strike" else facts

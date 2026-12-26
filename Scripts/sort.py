@@ -9,7 +9,7 @@ from uuid import uuid4
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 ITEM_CATEGORIES = ("Weapons", "Bodywear", "Helmets", "Fragments")
-RARITY_TIERS = ("08", "02", "03", "0d", "0e")
+RARITY_TIERS = ("08", "02", "03", "0d", "0e", "0f")
 ACTIVE_ITEM_FILES = {
     "Weapons": ("active_weapon.txt",),
     "Bodywear": ("active_body.txt",),

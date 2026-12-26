@@ -289,6 +289,7 @@ def _character():
         "03": 2.0, # rare
         "0d": 2.5, # epic
         "0e": 3.0, # legendary
+        "0f": 3.5,
     }
     weapon_life_steal *= rarity_multiplier.get(getattr(item, "rarity", "08"), 1.0)
     # round it to at most one decimal place
@@ -524,7 +525,7 @@ def draw_equipment_panels(focus=None, hovered=None):
     from Scripts.Screens.terminal_frame import cell_width, fit_text, terminal_frame
     from Scripts.encounters import TRAIT_DESCRIPTIONS
     colors = (rgb(255, 219, 187), rgb(173, 216, 225), rgb(255, 203, 204), rgb(186, 243, 219))
-    rarity_names = {"08": "Common", "02": "Rare", "03": "Special", "0d": "Legendary", "0e": "Divine",
+    rarity_names = {"08": "Common", "02": "Rare", "03": "Special", "0d": "Legendary", "0e": "Divine", "0f": "Ultra-divine",
                     "07": "Special", "0b": "Rare", "0c": "Special"}
 
 
@@ -589,6 +590,10 @@ def draw_equipment_panels(focus=None, hovered=None):
                 ability_row = top + 13
             else:
                 ability_row = top + 8
+            from Scripts.awakening import effect_of
+            awake = effect_of(obj) if weapon else None
+            if awake is not None:
+                ability += f" {awake.icon} {awake.name}: {awake.text}"
             text = "Ability: " + ability
             wrapped = textwrap.wrap(text, width=inner, break_long_words=True, break_on_hyphens=False) or ["Ability: None"]
             available = bottom - ability_row

@@ -39,7 +39,7 @@ def incoming_damage(player, enemy, beat=None):
         damage *= 1 + BEAT_POWER / 100
     boons = getattr(player, "boons", None)
     if boons:
-        damage *= boons.taken
+        damage *= boons.taken(player, enemy)
     return max(1, round(damage))
 
 

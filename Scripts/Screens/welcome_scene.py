@@ -107,6 +107,29 @@ def _hill(x):
     return round(62 - 9 * math.exp(-((x - 24) / 17) ** 2) + 1.4 * math.sin(x * .11))
 
 
+def _sunlit(step, dawn):
+    """The valley with the sun and its glow behind the hills, and the colors of the sky."""
+    pixels = Pixels(WIDTH, HEIGHT * 2, source=_valley(step))
+    glow_y = 48 - 24 * dawn
+    front, shown = _valley(step).rows, step / 12
+    sun = Pixels(WIDTH, HEIGHT * 2)
+    sun.disc(96, glow_y, 6, mix((255, 170, 110), (255, 244, 206), dawn))
+    top, low = mix((14, 18, 44), (88, 142, 200), shown), mix((38, 46, 86), (255, 206, 150), shown)
+    bands = [mix(top, low, (round(clamp(y / 46) * 14) / 14) ** 1.5) for y in range(56)]
+    for y, band in enumerate(bands):
+        for x in range(WIDTH):
+            away = math.hypot(x - 96, y - glow_y)
+            if away < 26 and _close(front[y][x], band):
+                pixels.rows[y][x] = sun.rows[y][x] or mix(front[y][x], (255, 226, 160), .5 * (1 - away / 26))
+    return pixels, bands
+
+
+@lru_cache(maxsize=1)
+def _day():
+    """Once the sun is up it stays where it is."""
+    return _sunlit(12, 1.0)
+
+
 def welcome_canvas(t, clock, *, still=False, leaving=None, talk=None):
     """The sun rises, the traveller walks in, and the title settles over the village.
 
@@ -117,18 +140,10 @@ def welcome_canvas(t, clock, *, still=False, leaving=None, talk=None):
     dawn = ease_both(span(t, .1, 3.0))
     step = round(dawn * 12)
     shown = step / 12
-    pixels = Pixels(WIDTH, HEIGHT * 2, source=_valley(step))
     glow_y = 48 - 24 * dawn
     front = _valley(step).rows
-    sun = Pixels(WIDTH, HEIGHT * 2)
-    sun.disc(96, glow_y, 6, mix((255, 170, 110), (255, 244, 206), dawn))
-    top, low = mix((14, 18, 44), (88, 142, 200), shown), mix((38, 46, 86), (255, 206, 150), shown)
-    bands = [mix(top, low, (round(clamp(y / 46) * 14) / 14) ** 1.5) for y in range(56)]
-    for y, band in enumerate(bands):
-        for x in range(WIDTH):
-            away = math.hypot(x - 96, y - glow_y)
-            if away < 26 and _close(front[y][x], band):
-                pixels.rows[y][x] = sun.rows[y][x] or mix(front[y][x], (255, 226, 160), .5 * (1 - away / 26))
+    pixels, bands = _day() if dawn >= 1 else _sunlit(step, dawn)
+    pixels = pixels.copy()
     for index in range(60):
         x, y = index * 47 % WIDTH, index * index * 7 % 43
         if dawn < 1 and _close(front[y][x], bands[y]):

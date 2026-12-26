@@ -361,8 +361,8 @@ def _stamp(canvas, top, word, stamped, ink):
 BLUEPRINT, CREASE = (214, 228, 240), (166, 190, 212)
 
 
-def permit_canvas(chosen, clock, t, *, price, gold, refused=None, number=1, stamped=None, confirm="Enter", back="B", hovered=None, name="", money=str, **look):
-    """A building permit for a new station. refused is why it cannot be signed."""
+def permit_canvas(chosen, clock, t, *, price, gold, usual=0, reason="", refused=None, number=1, stamped=None, confirm="Enter", back="B", hovered=None, name="", money=str, **look):
+    """A building permit for a new station. refused is why it cannot be signed, reason why it is or could be cheaper."""
     canvas = lookout_canvas(chosen, clock, confirm=confirm, back=back, **look)
     left, top, right, bottom = TICKET
     drop, stub, place = _slide(t, stamped), right - 15, PLACES[chosen]
@@ -375,12 +375,16 @@ def permit_canvas(chosen, clock, t, *, price, gold, refused=None, number=1, stam
     canvas.put(top + 5, left + 4, place.name, dark, True)
     canvas.put(top + 4, stub - 17, "Costs", blue)
     canvas.put(top + 5, stub - 17, f"◈ {money(price)}", red if refused == "gold" else dark, True)
+    if usual:
+        canvas.put(top + 6, stub - 17, "◈ " + "".join(digit + "\u0336" for digit in money(usual)), blue)
+    if reason:
+        canvas.put(top + 10, left + 4, reason, green if usual else blue)
     canvas.spans(top + 7, left + 4, [("Paid by  ", blue), (name, dark, True)])
     canvas.spans(top + 8, left + 4, [("Your gold  ", blue), (f"◈ {money(gold)}", dark, True)])
     canvas.put(top + 9, left + 3, "┈" * (stub - left - 5), blue)
     if refused:
-        words = "The surveyors are still on their way." if refused == "unsurveyed" else f"You need {money(price - gold)} more gold."
-        canvas.put(top + 10, left + 4, words, red, True)
+        words = f"{money(price - gold)} gold short."
+        canvas.put(top + 11, left + 4, words, red, True)
     else:
         canvas.spans(top + 11, left + 4, [(f"{confirm} ", green, True), ("Build it!", (12, 70, 46) if hovered == "go" else green, True)])
     canvas.spans(top + 11, stub - 17, [(f"{back} ", red, True), ("Not now", (130, 30, 34) if hovered == "stay" else red, True)])

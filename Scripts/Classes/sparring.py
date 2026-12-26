@@ -18,7 +18,8 @@ def choose(player, state, fight, roll=None, slips=0.0):
     """A sensible (foe, move) for the hero. slips is the chance of just any move instead."""
     moves = [move for move in ("ult", "skill", "attack", "guard") if state.available(move)]
     fragile = [foe for foe in fight.alive if rules.plan_of(foe).fragile]
-    aim = min(fragile or fight.alive, key=lambda foe: (getattr(foe, "personality", "") != "Shieldbearer", foe.hp))
+    safe = fight.body.shelter if fight.body is not None else lambda foe: 1
+    aim = min(fragile or fight.alive, key=lambda foe: (-safe(foe), getattr(foe, "personality", "") != "Shieldbearer", foe.hp))
     if slips and roll() < slips:
         return aim, moves[int(roll() * len(moves))]
     order = forecast(player, fight.alive, state, 6)
@@ -48,6 +49,7 @@ def play(player, leader, roll, *, slips=0.0, turn=None, potions=None):
         if actor is None:
             turns += 1
             player.potion_slow = max(0, player.potion_slow - 1)
+            rules.smoulder(player)
             if turn is not None:
                 turn(player)
             if potions and potions[0] and turns >= free and player.hp < player.total_hp * .42:
@@ -86,9 +88,13 @@ def play(player, leader, roll, *, slips=0.0, turn=None, potions=None):
                         return over()
                     if guard.counter:
                         hurt(actor, max(1, state.reach(player, actor) * guard.counter / 100))
+                    rules.touch(player, actor, guard.blocked)
                     if intent == "drain":
                         rules.mend(actor, left * .5)
                 rules.finish_action(actor)
+        if fight.body is not None:
+            fight.body.settle(fight)
+            fight.body.changes(fight)
         for foe in fight.alive:
             if rules.next_phase(foe) is not None:
                 rules.enter_phase(foe)
@@ -107,6 +113,8 @@ def bout(player, foe, roll, *, prepare=None, turn=None):
     hero.boons, hero.hp, hero.av, hero.potion_slow = None, hero.total_hp, 0, 0
     hero.duel_state = DuelState(hero)
     hero.duel_state.pitch_tent(hero)
+    if hero.duel_state.edge is not None:
+        hero.duel_state.edge.begin(hero, hero.duel_state)
     if prepare is not None:
         prepare(hero, other)
     return play(hero, other, roll, turn=turn)

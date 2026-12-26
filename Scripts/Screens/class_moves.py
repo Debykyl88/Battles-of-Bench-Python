@@ -29,7 +29,7 @@ def perform(shot, kind, move, beat, t, name, amount, critical, blows):
 def _target(name):
     """The middle of the foe, and its height."""
     _, width, height, *_ = art.foe(name)
-    return foe_left(name) + width / 2, FEET - min(height * .55, 13), height
+    return foe_left(name) + width / 2, FEET - art.heart(name), height
 
 
 def _struck(shot, t, strength, *, color=WHITE, shake=1.4):

@@ -308,19 +308,26 @@ def ground(clock=0.0):
 ROWS, COL = 9, 14
 
 
-def cook_canvas(entries, chosen, clock, note, facts, keys, bought=9.0):
-    """What drumsticks buy: a long table, and the chosen thing on it."""
-    from Scripts.Screens.armoury import draw_gear
-    from Scripts.Screens.cave_cards import draw_icon
-
+@lru_cache(maxsize=4)
+def _cloth(cloth):
+    """The curtain and the table, which never move."""
     pixels = Pixels(WIDTH, HEIGHT * 2)
     for y in range(HEIGHT * 2):
         for x in range(WIDTH):
             fold = .5 + .5 * math.sin(x * .16 + math.sin(y * .05) * 1.4)
-            pixels.rows[y][x] = mix((74, 40, 40), (112, 62, 52), round(fold * 5) / 5)
+            pixels.rows[y][x] = mix(*cloth, round(fold * 5) / 5)
         if y >= 50:
             pixels.rows[y] = [mix((126, 86, 58), (62, 42, 38), (y - 50) / 24)] * WIDTH
     pixels.rect(0, 50, WIDTH, 1, (176, 126, 84))
+    return pixels
+
+
+def cook_canvas(entries, chosen, clock, note, facts, keys, bought=9.0, *, title="The cook", tone=(170, 224, 130), unit="drumsticks", split=6, second="His own things", cloth=((74, 40, 40), (112, 62, 52))):
+    """What drumsticks, or stars, buy: a long table, and the chosen thing on it. After split entries comes a second heading."""
+    from Scripts.Screens.armoury import draw_gear
+    from Scripts.Screens.cave_cards import draw_icon
+
+    pixels = _cloth(cloth).copy()
     entry = entries[chosen]
     pixels.disc(94, 33, 23, entry.tint, .28 + .04 * math.sin(clock * 2.4), soft=True)
     lift = math.sin(clock * 2.2) * 1.2
@@ -336,24 +343,24 @@ def cook_canvas(entries, chosen, clock, note, facts, keys, bought=9.0):
     cave_scene.splash(pixels, 94, 33, entry.tint, bought / .8)
     canvas = Canvas()
     canvas.pixels(1, 1, pixels)
-    draw_title(canvas, 2, 3, "The cook", (170, 224, 130), clock=clock, right=124)
+    draw_title(canvas, 2, 3, title, tone, clock=clock, right=124)
     for index, item in enumerate(entries):
         here = index == chosen
         ink = (150, 236, 170) if item.owned else item.tint
-        row = ROWS + index + (index >= 6) * 2
+        row = ROWS + index + (index >= split) * 2
         lay(canvas, row, COL, [("› " if here else "  ", WHITE, True), (f"{item.icon} {item.name}", WHITE if here else ink, here),
-                               ("  yours" if item.owned else f"  {item.price} drumsticks", ink if item.owned else (240, 206, 150), here)])
-    lay(canvas, ROWS + 7, COL, [("His own things", (206, 176, 166), True)])
+                               ("  yours" if item.owned else f"  {item.price} {unit}", ink if item.owned else (240, 206, 150), here)])
+    lay(canvas, ROWS + split + 1, COL, [(second, (206, 176, 166), True)])
     lines = [*entry.lines, *([[(note, (255, 170, 160), True)]] if note else [])]
     for row, parts in enumerate(lines, 27):
         if parts:
             cave_scene.center(canvas, row, parts)
     cave_scene.facts(canvas, 33, facts)
-    hint(canvas, 36, 1, WIDTH, keys, ink=(170, 224, 130))
+    hint(canvas, 36, 1, WIDTH, keys, ink=tone)
     return canvas
 
 
-def cook_row(y):
+def cook_row(y, split=6, more=3):
     """Which entry stands in a one-based row, or None."""
     index = y - ROWS
-    return index if 0 <= index < 6 else index - 2 if 8 <= index < 11 else None
+    return index if 0 <= index < split else index - 2 if split + 2 <= index < split + 2 + more else None

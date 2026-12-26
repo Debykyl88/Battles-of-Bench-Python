@@ -8,7 +8,7 @@ def _action(name, attr, description):
 SETTINGS = [
     _action("Clear the window check", "clear_screen_setup", "Shows the window check again the next time you start the game."),
     _action("Clear the first setup", "clear_setup", "Shows the welcome again the next time you start the game. It begins a new save on the first free shelf and leaves your other saves alone."),
-    _action("Reset all item levels", "reset_item_levels", "Puts every item of the current save back to level 1, and weapons to refinement 1. Nothing is refunded. A backup is made first."),
+    _action("Reset all item levels", "reset_item_levels", "Puts every item of the current save back to level 1, and weapons to refinement 1. Awakenings are undone. Nothing is refunded. A backup is made first."),
     _action("Reset all daily countdowns", "reset_daily", "Gives back every daily charge at once: covered trades, goblin deliveries and the knight's gems. The goblins also bring new goods."),
 ]
 
@@ -54,7 +54,7 @@ def _before_refining(weapon):
 
 def reset_item_levels():
     """Put the current save's items back to level 1. Returns (changed, unreadable)."""
-    from Scripts import functions as api
+    from Scripts import awakening, functions as api
     from Scripts.save_backups import backup_transaction, create_backup
 
     changes, unreadable = [], 0
@@ -69,10 +69,16 @@ def reset_item_levels():
             before = line.strip()
             loaded.level = min(1, loaded.level)
             if category == "Weapons":
+                awakened = awakening.effect_of(loaded) is not None
+                awakening.undo(loaded)
                 while loaded.refine > 1:
                     _before_refining(loaded)
                 parts = before.split(";;")
                 parts[3:6] = str(loaded.level), str(loaded.atk), str(loaded.atkcrit)
+                if awakened:
+                    # Cards that are paid for but not chosen yet stay where they are.
+                    parts[1] = loaded.rarity
+                    del parts[13:]
                 if len(parts) > 12:
                     parts[12] = str(loaded.refine)
             elif category == "Fragments":

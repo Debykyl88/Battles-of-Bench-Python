@@ -42,7 +42,7 @@ PROJECT_ROOT = Path(__file__).resolve().parents[1]
 
 RGB="[38;2;"
 
-version=3
+version=4
 
 subversion=0
 
@@ -169,6 +169,7 @@ ITEM_RARITY_VALUES = {
     "03": (250, 350, 5),
     "0d": (350, 450, 12),
     "0e": (750, 500, 24),
+    "0f": (1000, 650, 36),
 }
 
 ITEM_UPGRADE_BASE_COSTS = {
@@ -177,6 +178,7 @@ ITEM_UPGRADE_BASE_COSTS = {
     "03": 60,
     "0d": 85,
     "0e": 120,
+    "0f": 160,
 }
 
 
@@ -2365,6 +2367,8 @@ def read_inventory_item(item_id, category):
 def _parse_inventory_item(parts, category):
     loaded = ItemData()
     if category == "Weapons":
+        from Scripts.awakening import clean
+
         fields = (
             "type_raw", "rarity", "name", "level", "atk", "atkcrit", "substat",
             "substat_value", "description", "level_power", "ability", "locked", "refine",
@@ -2383,6 +2387,8 @@ def _parse_inventory_item(parts, category):
             0,
             min(WEAPON_REFINEMENT_MAX, int(loaded.refine or 0)),
         )
+        # An optional field, which only awakened weapons have.
+        loaded.awake = clean(parts[13]) if len(parts) > 13 else ""
 
         type_map = {
             None: "❌",
@@ -2454,6 +2460,8 @@ def save_item(item_id, category="Weapons"):
             str(getattr(item, "locked", 0)),
             str(getattr(item, "refine", 0))
         ]
+        if getattr(item, "awake", ""):
+            parts.append(item.awake)
 
     # ───────────── HELMETS ─────────────
     elif category == "Helmets":

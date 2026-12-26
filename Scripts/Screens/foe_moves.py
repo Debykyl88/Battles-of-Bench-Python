@@ -10,9 +10,9 @@ from Scripts.Screens import duel_art as art
 from Scripts.Screens.battle_motion import FEET, HERO_X, IDLE_ANGLE, WHITE, Actor, burst, foe_left, ring, tremble
 from Scripts.Screens.canvas import BLUE, GOLD, GREEN, ROSE, VIOLET, clamp, ease_both, ease_in, ease_out, mix, span
 
-MOVES = ("guard", "mend", "foe_guard", "staggered", "bleed", "shark", "pigeons", "phase", "fall")
+MOVES = ("nap", "shard", "splinter", "guard", "mend", "foe_guard", "staggered", "bleed", "shark", "pigeons", "phase", "fall")
 # Moves that show what the foe goes through, without the hero attacking.
-QUIET = ("mend", "foe_guard", "staggered", "bleed", "phase", "fall")
+QUIET = ("shard", "splinter", "mend", "foe_guard", "staggered", "bleed", "phase", "fall")
 BLOOD_RED, WATER, EMBER = (232, 70, 84), (120, 196, 232), (255, 96, 70)
 AURAS = {"Dark Knight": EMBER, "Necromancer": (120, 240, 184), "Dragon": (255, 176, 96), "Ancient Dragon": (255, 140, 80)}
 
@@ -44,7 +44,7 @@ PIGEON_COLORS = (("k", (92, 100, 122)), ("y", (255, 196, 84)), ("o", (240, 150, 
 
 def _middle(name):
     _, width, height, *_ = art.foe(name)
-    return foe_left(name) + width / 2, FEET - min(height * .55, 13), width, height
+    return foe_left(name) + width / 2, FEET - art.heart(name), width, height
 
 
 def flip(sprite, width):
@@ -211,6 +211,48 @@ def hero_shield(pixels, clock, alpha=1.0, bright=0.0):
                        alpha * (.9 - layer * .27))
 
 
+def _nap(shot, t, name, amount):
+    """The hero nods off, and wakes up with a start."""
+    asleep = 1 - ease_out(span(t, .78, .95))
+    shot.hero.pose = "crouch" if asleep > .3 else "stand"
+    shot.hero.angle = IDLE_ANGLE - 40 * asleep
+
+    def paint(pixels):
+        for index in range(3):
+            life = span(t, .08 + index * .2, .55 + index * .2)
+            if not 0 < life < 1:
+                continue
+            x, y, size = HERO_X + 12 + 9 * life + 2 * math.sin(life * 5 + index), FEET - 17 - 13 * life, 3 + index
+            tone, alpha = mix((255, 176, 222), WHITE, .5 * life), math.sin(math.pi * life)
+            pixels.rect(x, y, size, 1, tone, alpha)
+            pixels.rect(x, y + size - 1, size, 1, tone, alpha)
+            for step in range(1, size - 1):
+                pixels.dot(x + size - 1 - step, y + step, tone, alpha)
+    shot.over.append(paint)
+
+
+def _ray(shot, x, y, t):
+    """Light that jumps from a crystal above the arena to somebody."""
+    def paint(pixels):
+        fly, fade = ease_in(span(t, 0, .22)), 1 - span(t, .22, .6)
+        for index, tone in enumerate(((255, 176, 214), (255, 240, 176), (170, 236, 255))):
+            start = 62 + index * 2, -6
+            pixels.line(start[0], start[1], start[0] + (x - start[0]) * fly, start[1] + (y - start[1]) * fly, mix(tone, WHITE, .4 * fade), alpha=.85 * fade)
+        burst(pixels, x, y, span(t, .2, .8), count=22, color=(226, 214, 255), end=(120, 96, 190), speed=24, gravity=30, seed=8)
+    shot.over.append(paint)
+
+
+def _shard(shot, t, name, amount):
+    x, y, _, _ = _middle(name)
+    shot.foe.flash, shot.foe.flash_color = 1 - span(t, .2, .45) if t > .2 else 0, (226, 206, 255)
+    _ray(shot, x, y, t)
+
+
+def _splinter(shot, t, name, amount):
+    shot.hero.flash, shot.hero.flash_color = 1 - span(t, .2, .45) if t > .2 else 0, (226, 206, 255)
+    _ray(shot, HERO_X + 6, FEET - 11, t)
+
+
 def _mend(shot, t, name, amount):
     x, y, width, height = _middle(name)
     glow = math.sin(math.pi * span(t, 0, .8))
@@ -281,7 +323,7 @@ def _phase(shot, t, name, amount):
     shot.over.append(paint)
 
 
-PERFORMERS = {"guard": _guard, "mend": _mend, "foe_guard": _foe_guard, "staggered": _staggered, "bleed": _bleed, "shark": _shark, "pigeons": _pigeons,
+PERFORMERS = {"nap": _nap, "shard": _shard, "splinter": _splinter, "guard": _guard, "mend": _mend, "foe_guard": _foe_guard, "staggered": _staggered, "bleed": _bleed, "shark": _shark, "pigeons": _pigeons,
               "phase": _phase, "fall": _fall}
 
 

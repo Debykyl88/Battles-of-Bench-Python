@@ -46,18 +46,19 @@ def gift_of(item):
 def assist(state, player, enemy):
     """Let the helper act on a foe that is still standing."""
     if state.gift == "shark":
-        bite = max(1, round(state.reach(player, enemy) * SHARK_BITE / 100))
-        return Help("shark", bite, f"The shark bit for {bite} damage.")
+        friend = state.edge is not None and state.edge.key == "shark"
+        bite = max(1, round(state.reach(player, enemy) * SHARK_BITE / 100)) * (1 + friend)
+        return Help("shark", bite, f"The {'sharks' if friend else 'shark'} bit for {bite} damage.")
     if state.gift == "pigeons":
         marks = state.marks_of(enemy)
-        marks.bleeding += [BLEED_TURNS] * FLOCK
+        marks.bleeding += [BLEED_TURNS] * (FLOCK + 2 * (state.edge is not None and state.edge.key == "pigeons"))
         return Help("pigeons", 0, f"The pigeons pecked. Bleeding ×{len(marks.bleeding)}.")
     return None
 
 
 def thrown(state, move, roll=random.random):
     """Whether the shoe hits a foe right between its plans."""
-    return state.gift == "shoe" and move == "attack" and roll() * 100 < SHOE
+    return state.gift == "shoe" and move == "attack" and roll() * 100 < SHOE * (1 + (state.edge is not None and state.edge.key == "right"))
 
 
 def bleed(state, enemy, roll=random.random):

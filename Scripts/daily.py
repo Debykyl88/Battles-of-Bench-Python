@@ -5,7 +5,7 @@ The save keeps the day of the last use and how many charges it took.
 """
 CHARGES = 3
 # Saves from before the charges only know the day, which then counts as one use.
-EVENTS = {"cloth": 1, "keep": 1, "goblin": 0}
+EVENTS = {"cloth": 1, "keep": 1, "goblin": 0, "cave": 1}
 
 
 def _feats(player):
@@ -37,5 +37,11 @@ def reset(player, day):
         else:
             feats.pop(f"{name}_day", None)
             feats.pop(f"{name}_used", None)
+    count = len(names)
+    if feats.get("board_day") == day:
+        # New notices go up as soon as somebody looks at the board.
+        feats.pop("board_day")
+        feats["board_batch"] = feats.get("board_batch", 0) + 1
+        count += 1
     player.feats = feats
-    return len(names)
+    return count

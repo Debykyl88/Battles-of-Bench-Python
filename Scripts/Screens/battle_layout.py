@@ -6,8 +6,9 @@ Each ``*_canvas`` function draws one moment and has no side effects. The
 import math
 from textwrap import wrap
 
-from Scripts.Classes.duel import BEAT_GUARD, CHARGE, DuelState
+from Scripts.Classes.duel import BEAT_GUARD, DuelState
 from Scripts.Classes.fight import fight_of, forecast, meets_beat, on_beat, title as called
+from Scripts.Classes.roster import class_of
 from Scripts.battle import incoming_damage
 from Scripts.encounters import CONDITIONS, plan_of
 from Scripts.journeys import journey_of
@@ -26,18 +27,19 @@ OPPONENT_ROW = 7
 MODE_ROW, MODE_COLUMNS, MODE_WIDTH = 29, (0, 17, 34), 17
 START_ROW = 32
 BACK_ROW = 34
-# The way out of the fight, above the last column of commands.
-FORFEIT, FORFEIT_ROWS = (106, 125), (28,)
+# The way to the pause menu, above the last column of commands.
+PAUSE, PAUSE_ROWS = (112, 125), (28,)
 COMMAND_ROW, COMMAND_COLUMNS, COMMAND_WIDTH = 29, (3, 44, 85), 40
 REWARD_ROW, REWARD_HEIGHT = 8, 21
 CAMP_ROW = 24
 WHITE = (255, 255, 255)
 RED = (232, 96, 96)
-PLAN_INKS = {"strike": INK, "heavy": PEACH, "counter": VIOLET, "mend": GREEN, "brew": GREEN, "guard": BLUE, "drain": ROSE, "staggered": GOLD}
+PLAN_INKS = {"strike": INK, "heavy": PEACH, "counter": VIOLET, "mend": GREEN, "brew": GREEN, "guard": BLUE, "drain": ROSE, "staggered": GOLD, "bubble": BLUE, "mirror": VIOLET}
 # Left and right edge of every foe's plate, by how many there are.
 PLATES = {1: ((69, 124),), 2: ((69, 95), (98, 124)), 3: ((69, 85), (88, 104), (107, 124))}
 HERO_PLATE = (3, 58)
 SOFT = (174, 180, 194)
+BRIBE = (3, 34)
 
 
 def normal_rows():
@@ -161,8 +163,9 @@ def preparation_canvas(player, enemies, difficulty, back_key, selected=0, mode="
             _line_up(scene, fight_of(foe), shift, clock)
     breath = 1 if math.sin(clock * 2.4 + 1) > .5 else 0
     x = 1 - 30 * (1 - ease_out(appear))
-    hand = art.draw_hero(scene, x, 25, color_stops(player), clock=clock, hand=(12, 13 + breath))
-    art.draw_weapon(scene, *hand, 74)
+    hero = class_of(player)
+    hand = art.draw_hero(scene, x, 25, color_stops(player), clock=clock, hand=(12, 13 + breath), kind=hero.key)
+    art.draw_weapon(scene, *hand, 74, hero.arms)
     canvas.pixels(7, left + 1, scene)
 
     canvas.put(23, left + 2, shorten(player.name, 26), MINT, True)
@@ -227,9 +230,11 @@ def preparation_frame(*args, **kwargs):
 # ------------------------------------------------------------------ combat
 
 def command_target(event):
-    """Map zero-based mouse coordinates to a command. 6 is the small forfeit entry."""
+    """Map zero-based mouse coordinates to a command. 6 is the small pause entry, 7 the bribe on the other side."""
     x, y = _point(event)
-    if y in FORFEIT_ROWS and FORFEIT[0] <= x <= FORFEIT[1]:
+    if y in PAUSE_ROWS and BRIBE[0] <= x <= BRIBE[1]:
+        return 7
+    if y in PAUSE_ROWS and PAUSE[0] <= x <= PAUSE[1]:
         return 6
     for index, left in enumerate(COMMAND_COLUMNS):
         if left <= x < left + COMMAND_WIDTH and COMMAND_ROW <= y < COMMAND_ROW + 8:
@@ -269,14 +274,14 @@ def command_cards(player, enemy, keys, state, run=None):
     armed = "Armed for your next move" + (" + Brace" if hero.key == "warrior" and state.block else "")
     potions = journey_of(run).potions_for(player)
     hurt = player.hp < player.total_hp
-    free = getattr(player, "duel_turn", 1) >= getattr(player, "next_free_drink", 1)
+    free = getattr(player, "duel_turn", 1) >= getattr(player, "next_free_drink", 1) or bool(state.boons and state.boons.best("snack"))
     values = {
         "attack": (name("attack", ""), damage("attack"), hero.moves["attack"].ready, PEACH, state.available("attack")),
         "skill": (name("skill", "◇"), damage("skill"),
                   f"Ready in {_plural(state.cooldown, 'turn')}  {_pips(max(0, state.rest - state.cooldown), state.rest)}" if state.cooldown
                   else hero.moves["skill"].ready, BLUE, state.available("skill")),
-        "ult": (name("ult", "✦"), damage("ult"), f"{_pips(state.ultimate, CHARGE)}  "
-                + ("Fully charged!" if state.ultimate == CHARGE else f"{state.ultimate}/{CHARGE} charge"), GOLD, state.available("ult")),
+        "ult": (name("ult", "✦"), damage("ult"), f"{_pips(state.ultimate, state.full)}  "
+                + ("Fully charged!" if state.ultimate >= state.full else f"{state.ultimate}/{state.full} charge"), GOLD, state.available("ult")),
         "empower": (f"▲ {hero.power}", "Critical" if hero.key == "ranger" else f"+{_number(state.boost)}%", armed if state.armed
                     else f"{_pips(state.resolve, state.limit, *hero.pips)}  {state.resolve}/{state.limit} {hero.resource}", VIOLET, state.available("empower")),
         "heal": (f"✚ Drink ×{potions}", "Free" if free else "Ends turn",
@@ -429,7 +434,7 @@ def combat_canvas(player, enemy, settings, attack_key, player_turn, history=(), 
     if state.ward:
         chips.append((f"✧ Ward {_number(state.ward)}", VIOLET))
     if state.boons and state.boons.shield:
-        chips.append((f"◇ Moss {_number(state.boons.shield)}", GREEN))
+        chips.append((f"◇ Shield {_number(state.boons.shield)}", GREEN))
     if state.tent:
         chips.append((f"◇ Tent {_number(state.tent)}", GREEN))
     if getattr(player, "potion_slow", 0):
@@ -483,6 +488,10 @@ def combat_canvas(player, enemy, settings, attack_key, player_turn, history=(), 
         caption(canvas, 6, [(f"“{speech}”", art.accent(enemy.name))])
     elif condition in CONDITIONS and condition != "Clear skies":
         caption(canvas, 6, [(f"{condition}: {CONDITIONS[condition]}", SOFT)])
+    if fight.ground is not None:
+        words = fight.ground.words()
+        if words:
+            caption(canvas, 7 if speech or condition in CONDITIONS and condition != "Clear skies" else 6, [(words, mix(art.accent("Bubble Witch"), SOFT, .4))])
 
     if player_turn and shot is None:
         _plan_bubbles(canvas, fight, player, clock, top)
@@ -496,10 +505,14 @@ def combat_canvas(player, enemy, settings, attack_key, player_turn, history=(), 
     plan = plan_of(enemy)
     if enemy.hp > 0:
         caption(canvas, 28 - lines - (lines > 0), [(f"{plan.icon} {plan.name}  ", PLAN_INKS.get(getattr(enemy, "intent", "strike"), INK), True), (plan.advice, SOFT)])
-    if "forfeit" in keys:
-        ink = WHITE if focus == 6 else ROSE
-        parts = [(f"[{settings_key_label(keys['forfeit'])}] ", ink, True), (journey_of(expedition).way_out, ink)]
+    if player_turn:
+        ink = WHITE if focus == 6 else SOFT
+        parts = [("[Esc] ", ink, True), ("Pause", ink)]
         lay(canvas, 28, 125 - sum(text_width(part[0]) for part in parts), parts)
+        price = journey_of(expedition).bribe_price()
+        if price is not None:
+            ink = WHITE if focus == 7 else GOLD
+            lay(canvas, 28, 4, [("[B] ", ink, True), (f"Bribe it for {_number(price)} gold", ink)])
     if lines and not entries:
         caption(canvas, 27, [("The fight is about to begin. Choose your first move.", SOFT)])
     for index, (actor, detail) in enumerate(entries[:lines]):
@@ -534,34 +547,6 @@ def combat_canvas(player, enemy, settings, attack_key, player_turn, history=(), 
 
 def combat_frame(*args, **kwargs):
     return combat_canvas(*args, **kwargs).paint()
-
-
-WITHDRAW = (12, 34, 22, 93)
-
-
-def withdraw_target(event):
-    if _within(event, 18, 37, 26):
-        return False
-    if _within(event, 18, 65, 26):
-        return True
-    return None
-
-
-def withdraw_canvas(backdrop, lines, leaving, appear=1.0, *, question="Forfeit the battle?", way_out="Forfeit"):
-    canvas = Canvas(backdrop).fade(1 - .68 * ease_out(appear))
-    top, left, bottom, right = WITHDRAW
-    middle, grow = (top + bottom) // 2, ease_out(appear)
-    if appear < 1:
-        half = max(1, round((bottom - top) / 2 * grow))
-        canvas.box(middle - half, left, middle + half, right, dim(ROSE, .4 + .6 * grow))
-        return canvas
-    canvas.box(top, left, bottom, right, ROSE, question, ROSE)
-    for index, line in enumerate(lines):
-        canvas.center(top + 2 + index, left + 2, right - 2, line, INK if index == 0 else MUTED)
-    _button(canvas, 18, 37, 62, [("⚔ Keep fighting", MINT, True)], MINT if not leaving else EDGE, focused=not leaving)
-    _button(canvas, 18, 65, 90, [(f"⚑ {way_out}", ROSE, True)], ROSE if leaving else EDGE, focused=leaving)
-    canvas.center(21, left + 2, right - 2, "← → choose · Enter confirm · Esc keep fighting", MUTED)
-    return canvas
 
 
 # ------------------------------------------------------------------ rewards

@@ -6,6 +6,7 @@ whole fight can be simulated by calling ``strike``, ``suffer`` and ``endure``.
 from dataclasses import dataclass, field
 import random
 
+from Scripts.awakening import edge_of
 from Scripts.Classes.companions import DIZZY_LIMIT, DRUM, LADDER, OPINION, PASSANT
 from Scripts.Classes.fight import BEAT_POWER, SPLASH, cover_of, fight_of, on_beat
 from Scripts.Classes.roster import MOVES, class_of, learned, mastery, rank
@@ -76,6 +77,9 @@ class Guard:
     blocked: int = 0
     # Percent of health the hero rises again with, when saved.
     rescue: int = 0
+    # Damage that goes straight back to the foe, and what else happened.
+    returned: int = 0
+    note: str = ""
 
 
 class DuelState:
@@ -97,16 +101,19 @@ class DuelState:
         self.cooldown = 0
         self.previous = ""
         self.armed = self.braced = False
-        self.swings = self.moves = 0
+        self.swings = self.moves = self.ultimates = 0
         self.exposed = 0
         self.guarding = self.counterweight = False
         self.gift = getattr(player, "gift", "")
+        # What an awakened weapon does.
+        self.edge = edge_of(player)
         self.ward = 0
         # What is left of a folded tent.
         self.tent = 0
         # Whether the raised guard was raised on a beat, and what the hero swore not to do.
         self.firm, self.vows = False, frozenset()
-        self.rescued = self.welcomed = self.reread = False
+        self.rescued = self.welcomed = False
+        self.reread = 0
         self.hurt = 0
         # Buffs of a trip into the caves. Everywhere else there are none.
         self.boons = getattr(player, "boons", None)
@@ -139,6 +146,11 @@ class DuelState:
         """Percent of attack this move deals."""
         skill = self.hero.moves[move]
         return skill.base + skill.step * (self.levels[move] - 1)
+
+    @property
+    def full(self):
+        """How many charges an ultimate needs."""
+        return self.boons.full if self.boons else CHARGE
 
     @property
     def boost(self):
@@ -190,7 +202,7 @@ class DuelState:
         return self._ready(move) and not self.forbidden(move)
 
     def _ready(self, move):
-        return {"attack": True, "guard": True, "skill": self.cooldown == 0, "ult": self.ultimate == CHARGE,
+        return {"attack": True, "guard": True, "skill": self.cooldown == 0, "ult": self.ultimate >= self.full,
                 "empower": self.resolve >= self.limit}[move]
 
     def _sworn_off(self, move):
@@ -208,6 +220,9 @@ class DuelState:
     def reach(self, player, enemy):
         """What a plain hit of 100% attack does to a foe right now."""
         damage = max(0, int(player.total_dmg * (100 - enemy.defense) / 100)) * (1 + self.marks_of(enemy).dizzy / 100)
+        body = fight_of(enemy).body
+        if body is not None:
+            damage *= body.shelter(enemy)
         return damage * (1 - FOE_GUARD / 100) if self._blocked(player, enemy) else damage
 
     def _blocked(self, player, enemy):
@@ -219,7 +234,13 @@ class DuelState:
         defense = enemy.defense
         if self.kind == "warrior" and move == "skill":
             defense *= max(0, 50 - self.talent("skill_left")) / 100
-        damage = max(0, int(player.total_dmg * (100 - defense) / 100)) * self.power(move) / 100
+        if self.boons:
+            defense *= 1 - self.boons.pierce(move) / 100
+        power = self.power(move)
+        if self.edge:
+            defense *= 1 - self.edge.pierce(self) / 100
+            power = self.edge.base(self, move, power) * self.edge.times(self, enemy, move)
+        damage = max(0, int(player.total_dmg * (100 - defense) / 100)) * power / 100
         if self.armed and self.kind != "ranger":
             damage *= 1 + self.boost / 100
         if self._blocked(player, enemy) and not (self.kind == "warrior" and move == "skill"):
@@ -230,12 +251,19 @@ class DuelState:
             damage *= 1 + self.dizzy / 100
         if move == "attack" and "Keen Edge" in getattr(player, "combat_traits", ()):
             damage *= 1.08
+        if move == "ult" and "Point Made" in getattr(player, "combat_traits", ()):
+            damage *= 1.15
+        if "First Bite" in getattr(player, "combat_traits", ()) and enemy.hp > enemy.max_hp * .8:
+            damage *= 1.12
+        body = fight_of(enemy).body
+        if body is not None:
+            damage *= body.shelter(enemy)
         crowded = fight_of(enemy).crowded and bool(fight_of(enemy).others(enemy))
         if self.boons:
-            damage *= 1 + self.boons.power(player, self, enemy, move, crowded) / 100
+            damage *= (1 + self.boons.power(player, self, enemy, move, crowded) / 100) * self.boons.times(player, self, enemy, move)
         if not crowded and "Chivalry" in getattr(player, "combat_traits", ()):
             damage *= 1.1
-        if self.gift == "drum" and self.moves % 4 == 3:
+        if self.gift == "drum" and (self.moves % 4 == 3 or self.moves % 2 and self.edge and self.edge.key == "drummer"):
             damage *= 1 + DRUM / 100
         if on_beat(enemy):
             damage *= 1 + BEAT_POWER / 100
@@ -287,16 +315,30 @@ class DuelState:
         empowered = self.armed
         if self.kind == "ranger" and empowered:
             bonus += self.boost + self.talent("power_root")
-        def land(blow):
-            critical = roll() * 100 < chance
-            return max(1, round(blow * (1 + bonus / 100) if critical else blow)), critical
+        boons, edge, first = self.boons, self.edge, []
+        def land(blow, foe):
+            aim = chance + (boons.aim(self, foe, move) if boons else 0) + (edge.aim(foe) if edge and "crit" not in self.vows else 0)
+            critical = roll() * 100 < aim
+            if not critical:
+                return max(1, round(blow)), False
+            more = 1 + (bonus + (boons.sharp(foe) if boons else 0)) / 100
+            if boons and aim > 100 and boons.gift("eyes", 6) and roll() * 100 < aim - 100:
+                more *= more
+            if boons and boons.best("tooth") and not boons.crits and not first:
+                first.append(foe)
+                more *= 2
+            return max(1, round(blow * more)), True
         reach = (LADDER if self.gift == "ladder" else SPLASH) if move == "ult" else 0
-        reach = max(reach, self.boons.of("domino") if self.boons else 0)
+        reach = max(reach, boons.reach(move) if boons else 0, edge.reach(self, move) if edge else 0)
         for foe in others if reach else ():
             blows = self._blows(move, self.damage(player, foe, move) * reach / 100, roll)
-            result.splash.append((foe, sum(land(blow)[0] for blow in blows)))
+            result.splash.append((foe, sum(land(blow, foe)[0] for blow in blows)))
             self._daze(1)
-        result.hits = [land(blow) for blow in self._blows(move, self.damage(player, enemy, move), roll)]
+        result.hits = [land(blow, enemy) for blow in self._blows(move, self.damage(player, enemy, move), roll)]
+        if edge:
+            result.hits += edge.blows(move, result.hits)
+        if boons:
+            boons.finish(player, enemy, result, others)
         for foe, damage in ((enemy, result.damage), *result.splash):
             # Half of every blow for the others was already taken off. Here it lands.
             bearer = cover_of(foe)
@@ -311,13 +353,18 @@ class DuelState:
                 self.weakened = WEAK_HITS
                 result.notes.append(f"Its next {WEAK_HITS} hits are weaker.")
         if self.boons:
-            self.boons.struck(player, self, enemy, move, result, roll)
+            self.boons.struck(player, self, enemy, move, result, roll, others)
+        if edge:
+            edge.moved(self.previous, move)
         self._spend(player, move, empowered, result, int(getattr(enemy, "condition", "") == "Momentum"))
         self.moves += 1
+        self.ultimates += move == "ult"
         if self.boons:
-            self.boons.rested(self, move, roll)
+            self.boons.rested(self, move, roll, strike=result, empowered=empowered)
             player.av = getattr(player, "av", 0) + self.boons.haste(move)
         getattr(self, f"_after_{self.kind}")(player, move, empowered, result, roll)
+        if edge:
+            edge.struck(player, self, move, result, empowered, roll)
         return result
 
     def _daze(self, hits):
@@ -331,7 +378,12 @@ class DuelState:
         """Spend the turn behind a raised guard. On a beat it is firmer and builds more power."""
         self.guarding, self.firm = True, beat
         self.resolve = min(self.limit, self.resolve + 2 + beat)
-        self.ultimate = min(CHARGE, self.ultimate + 1)
+        if self.edge:
+            self.edge.primed = True
+        if self.boons:
+            self.boons.guarded(player, self)
+            player.av = getattr(player, "av", 0) + self.boons.haste("guard")
+        self.ultimate = min(self.full, self.ultimate + 1)
         self.cooldown = max(0, self.cooldown - 1)
         self.previous = "guard"
         self.counterweight = "Counterweight" in getattr(player, "combat_traits", ())
@@ -353,7 +405,7 @@ class DuelState:
         self.swings += move == "attack"
         self.cooldown = self.rest if move == "skill" else max(0, self.cooldown - 1)
         kept = int(self.talent("ult_crown")) if self.kind in ("warrior", "ranger") else 0
-        self.ultimate = kept if move == "ult" else min(CHARGE, self.ultimate + 1)
+        self.ultimate = kept if move == "ult" else min(self.full, self.ultimate + 1)
 
     def _after_warrior(self, player, move, empowered, result, roll):
         if move == "skill":
@@ -377,12 +429,13 @@ class DuelState:
                 result.notes.append(f"Shattered {self.burns} burn{'s' if self.burns > 1 else ''}.")
             self.burns = min(self.burns, int(self.talent("attack_crown")))
             return
+        limit = self.boons.burns if self.boons else BURN_LIMIT
         added = BURN_LIMIT
         if move == "attack":
             added = 2 if self.talent("attack_right") and roll() * 100 < self.talent("attack_right") else 1
         else:
             self.exposed = self.talent("ult_right")
-        self.burns, self.burning = min(BURN_LIMIT, self.burns + added), BURN_TURNS
+        self.burns, self.burning = min(limit, self.burns + added), BURN_TURNS + (self.boons.gift("embers", 2) if self.boons else 0)
         result.notes.append(f"Burning ×{self.burns}.")
 
     def _after_paladin(self, player, move, empowered, result, roll):
@@ -399,20 +452,24 @@ class DuelState:
     def suffer(self, player, enemy):
         """Poison and burns bite before the foe acts. Returns (damage, kind)."""
         self.face(enemy)
-        attack = max(0, int(player.total_dmg * (100 - enemy.defense) / 100))
+        attack, bite = max(0, int(player.total_dmg * (100 - enemy.defense) / 100)), self.boons.bite if self.boons else lambda kind: 1
+        venom = 0
         if self.poison:
             self.poison -= 1
-            return max(1, round(attack * (POISON + self.talent("skill_left")) / 100)), "poison"
+            venom = max(1, round(attack * (POISON + self.talent("skill_left")) / 100 * bite("poison")))
+            if not (self.boons and self.boons.best("spores") and self.burns):
+                return venom, "poison"
         oil = 0
         if self.marks.oil:
             self.marks.oil -= 1
             oil = max(1, round(enemy.max_hp * OIL / 100))
         if self.burns:
-            damage = max(1, round(attack * self.burns * (BURN + self.talent("attack_left")) / 100))
-            self.burning -= 1
+            damage = max(1, round(attack * self.burns * (BURN + self.talent("attack_left")) / 100 * bite("burn")))
+            ground = fight_of(enemy).ground
+            self.burning -= 2 if ground is not None and ground.flooded else 1
             if self.burning <= 0:
                 self.burns = 0
-            return damage + oil, "burn"
+            return damage + oil + venom, "poison" if venom else "burn"
         return oil, "burn" if oil else ""
 
     def endure(self, player, damage, enemy=None):
@@ -425,7 +482,12 @@ class DuelState:
         self.resolve = min(self.limit, self.resolve + 1)
         if self.boons and self.boons.slips():
             guard.prevented, guard.kind = damage, "slip"
+            self.boons.dodged(player, self, enemy)
             return 0, guard
+        if self.edge and self.edge.misses(player, random.random):
+            guard.prevented, guard.kind = damage, "fog"
+            return 0, guard
+        guarding, heavy = self.guarding, getattr(enemy, "intent", "") == "heavy"
         if self.guarding:
             self.guarding = False
             windy = getattr(enemy, "condition", "") == "Crosswind"
@@ -433,6 +495,11 @@ class DuelState:
             strength = min(90, strength)
             guard.blocked = guard.prevented = round(damage * strength / 100)
             guard.kind = "guard"
+            if "Hot Potato" in traits and heavy:
+                self.ultimate = min(self.full, self.ultimate + 1)
+            if self.boons and heavy:
+                self.ultimate = min(self.full, self.ultimate + self.boons.best("anchor"))
+                guard.returned += damage if self.boons.best("knee") else 0
         if not self.welcomed:
             self.welcomed = True
             if "Doormat" in traits:
@@ -460,15 +527,28 @@ class DuelState:
         if "Old Age" in traits:
             guard.prevented += round((damage - guard.prevented) * min(14, 2 * self.hurt) / 100)
         if self.boons:
-            soaked = self.boons.soak(damage - guard.prevented)
+            guard.prevented += self.boons.braced(damage - guard.prevented, guarding)
+            soaked, broke = self.boons.soak(damage - guard.prevented)
             guard.prevented += soaked
-            guard.kind = guard.kind or ("moss" if soaked else "")
+            guard.returned += soaked if self.boons.fused("hedge") else 0
+            guard.counter += 150 * (broke and self.boons.gift("stone", 6))
+            capped = max(0, damage - guard.prevented - round(self.boons.ceiling(player)))
+            guard.prevented += capped
+            guard.kind = guard.kind or ("moss" if soaked or capped else "")
+        if self.edge:
+            guard.prevented += self.edge.eased(damage - guard.prevented)
+            if self.edge.undo(player, damage - guard.prevented):
+                guard.prevented, guard.kind = damage, "undo"
         rest = damage - guard.prevented
         self.hurt += rest > 0
         if self.boons and rest > 0:
-            self.boons.hit()
+            self.boons.hit(self)
+            eased = self.boons.nap(player, rest)
+            if eased:
+                player.hp = min(player.total_hp, player.hp + eased)
+                guard.note = f"A quick nap restored {eased} HP."
         if self.boons and self.boons.of("cactus"):
-            guard.counter += round(self.boons.of("cactus"))
+            guard.counter += round(self.boons.of("cactus") * (2 if guarding and self.boons.best("cactus") else 1))
             guard.kind = guard.kind or "cactus"
         if rest >= player.hp:
             guard.rescue = self._rescue()
@@ -480,7 +560,7 @@ class DuelState:
         if not self.rescued and self.kind == "paladin" and self.talent("ult_crown"):
             self.rescued = True
             return self.talent("ult_crown")
-        if not self.reread and self.gift == "opinion":
-            self.reread = True
-            return OPINION
+        if self.gift == "opinion" and self.reread < (2 if self.edge and self.edge.key == "third" else 1):
+            self.reread += 1
+            return 20 if self.edge and self.edge.key == "third" else OPINION
         return self.boons.rescue() if self.boons else 0

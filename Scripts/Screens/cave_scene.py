@@ -57,8 +57,21 @@ BASKET = bake((
 ), (("b", (128, 88, 54)), ("B", (182, 134, 84)), ("w", (246, 242, 234)), ("r", (232, 96, 96))))
 
 
+# The regions below have their own colours, whatever the depth.
+LANDS = {
+    "mushrooms": ((20, 16, 38), (76, 60, 108), (66, 74, 90), (255, 150, 206)),
+    "halls": ((8, 20, 34), (42, 92, 114), (50, 96, 112), (130, 224, 240)),
+    "vaults": ((24, 18, 46), (98, 86, 150), (86, 78, 122), (206, 176, 255)),
+}
+
+
+def setting(trip):
+    """What the pictures of a floor depend on: its region, or its depth in the Old Tunnels."""
+    return trip.region.key if trip.region.key in LANDS else trip.depth
+
+
 def tone(depth):
-    return TONES[(depth - 1) % len(TONES)]
+    return LANDS[depth] if depth in LANDS else TONES[(depth - 1) % len(TONES)]
 
 
 # --------------------------------------------------------------------- rock
@@ -135,6 +148,8 @@ def cavern(depth, seed, kind, look, doors):
                 pixels.rows[y][x] = mix(ground, dark, clamp((y - WALL) / (TALL - WALL)) ** .8 * .85)
     for x in range(WIDTH):
         pixels.rows[WALL][x] = mix(ground, WHITE, .14)
+    if depth in LANDS:
+        {"mushrooms": _forest, "halls": _halls, "vaults": _vaults}[depth](pixels, colors, rng)
     x = 0
     while x < WIDTH:
         wide, drop = rng.randrange(3, 8), rng.randrange(3, 15)
@@ -154,7 +169,60 @@ def cavern(depth, seed, kind, look, doors):
     painter = FURNITURE.get((kind, look)) or FURNITURE.get(kind)
     if painter:
         painter(pixels, colors, rng)
+    if depth == "halls" and (kind, look) not in (("combat", 1), ("combat", 2)):
+        _reflect(pixels, colors)
     return pixels
+
+
+# ------------------------------------------------------------------ regions
+
+def _forest(pixels, colors, rng):
+    """Mushrooms as tall as trees, behind everything else."""
+    for index in range(11):
+        x, tall, cap = round((index + rng.uniform(.1, .9)) * WIDTH / 11), rng.randrange(12, 34), rng.randrange(4, 9)
+        glow, near = rng.choice(((255, 140, 196), (140, 236, 200), (190, 156, 255))), rng.uniform(.3, .62)
+        pixels.disc(x, WALL - tall, cap * 2.2, glow, .16, soft=True)
+        for y in range(tall):
+            pixels.rect(x - 1 + math.sin(y * .15 + index) * .9, WALL - y, 3 if cap > 6 else 2, 1, mix((206, 192, 206), colors[0], near))
+        for row in range(cap):
+            half = cap * math.sqrt(1 - ((cap - row) / (cap + .5)) ** 2) + 1
+            pixels.rect(x - half, WALL - tall - cap + row, half * 2 + 1, 1, mix(mix(glow, WHITE, .3 * (1 - row / cap)), colors[0], near * .8))
+        for spot in range(3):
+            pixels.dot(x - cap / 2 + spot * cap / 2, WALL - tall - 1 - spot % 2 * 2, (255, 244, 232), .7)
+
+
+def _halls(pixels, colors, rng):
+    """Old masonry, and light that falls through holes in the ceiling."""
+    for y in range(18, WALL, 7):
+        pixels.rect(0, y, WIDTH, 1, colors[0], .28)
+        for x in range(y // 7 % 2 * 7, WIDTH, 14):
+            pixels.rect(x, y, 1, 7, colors[0], .22)
+    for x in (24, 63, 103):
+        x += rng.randrange(-5, 6)
+        for y in range(WALL):
+            pixels.rect(x + y * .22, y, 8, 1, (190, 240, 250), .15 * (1 - y / WALL) + .05)
+
+
+def _reflect(pixels, colors):
+    """The floor is under water: it shows the room upside down."""
+    for y in range(60, TALL):
+        for x in range(WIDTH):
+            above = pixels.rows[max(0, 2 * 59 - y - 2)][min(WIDTH - 1, max(0, x + round(math.sin(y * 1.7) * 1.4)))]
+            pixels.rows[y][x] = mix(mix(above, colors[3], .24), colors[0], .62 + .3 * clamp((y - 60) / (TALL - 60)))
+
+
+def _vaults(pixels, colors, rng):
+    """Walls that are cut like a jewel, with colours breaking on them."""
+    slopes = [(rng.uniform(-.8, .8), rng.randrange(16, 30), rng.randrange(40)) for _ in range(3)]
+    for y in range(WALL):
+        for x in range(WIDTH):
+            facet = sum(int((x + y * slope + shift) // size) for slope, size, shift in slopes)
+            pixels.rows[y][x] = mix(pixels.rows[y][x], colors[1] if facet % 3 else mix(colors[1], WHITE, .28), (.5, .18, .34)[facet % 3])
+    for index, ink in enumerate(((255, 140, 170), (255, 220, 140), (150, 240, 180), (140, 200, 255))):
+        for y in range(6, WALL - 4):
+            pixels.rect(84 - y * .55 + index * 2, y, 2, 1, ink, .2)
+    for x, tall in ((9, 12), (28, 8), (90, 9), (117, 14)):
+        _crystal(pixels, x, WALL + 1, tall, rng.choice(CRYSTALS))
 
 
 # ---------------------------------------------------------------- furniture
@@ -681,7 +749,144 @@ def _lift(pixels, x, feet, clock, bob):
         pixels.rect(px + 2, py - 3, 1, 4, ink, math.sin(math.pi * life))
 
 
-STRANGE = {"vending": _vending, "snails": _snails, "dentist": _dentist, "bell": _bell, "ghost": _ghost, "cat": _cat, "audit": _audit, "lift": _lift}
+def _cap(pixels, x, feet, high, wide, ink, face=0):
+    """A mushroom, with eyes that look to one side when face is given."""
+    pixels.rect(x - 1, feet - high, 3, high, (236, 226, 208))
+    pixels.rect(x + 1, feet - high, 1, high, (200, 186, 178))
+    for row in range(max(2, wide // 2)):
+        half = round(wide * math.sqrt((row + 1) / max(2, wide // 2)))
+        pixels.rect(x - half, feet - high - max(2, wide // 2) + row, half * 2 + 1, 1, mix(mix(ink, WHITE, .25), ink, row / max(1, wide // 2)))
+    pixels.dot(x - wide // 2, feet - high - 1, (255, 240, 230))
+    pixels.dot(x + wide // 3, feet - high - 1 - (wide > 3), (255, 240, 230))
+    if face:
+        pixels.dot(x + (face < 0) * -1, feet - high + 2, (40, 30, 44))
+        pixels.dot(x + (face < 0) * -1 + 1 + (face > 0), feet - high + 2, (40, 30, 44))
+
+
+def _ring_of_caps(pixels, x, feet, clock, bob):
+    pixels.disc(x, feet - 3, 22, (255, 130, 200), .16 + .04 * math.sin(clock * 1.4), soft=True)
+    inks = ((232, 96, 120), (190, 130, 236), (244, 170, 110))
+    places = [(math.cos(index * math.tau / 12 + .26) * 21, math.sin(index * math.tau / 12 + .26) * 5, index) for index in range(12) if index != 5]
+    for dx, dy, index in sorted(places, key=lambda place: place[1]):
+        nod = 1 if int(clock * 1.1) % 11 == index else 0
+        _cap(pixels, round(x + dx), round(feet - 2 + dy * .8), 4 + nod, 3, inks[index % 3], face=-1)
+    for index in range(4):
+        life = (clock * .3 + index / 4) % 1
+        pixels.dot(x - 12 + index * 8 + math.sin(clock + index) * 2, feet - 6 - life * 16, (255, 180, 226), math.sin(math.pi * life))
+
+
+def _fungus(pixels, x, feet, clock, bob):
+    laugh = round(math.sin(clock * 9)) if clock % 5 > 4 else 0
+    pixels.disc(x, feet - 20, 18, (190, 130, 236), .2, soft=True)
+    pixels.rect(x - 4, feet - 17, 9, 17, (236, 226, 208))
+    pixels.rect(x + 3, feet - 17, 2, 17, (204, 190, 182))
+    for row in range(8):
+        half = round(15 * math.sqrt((row + 1) / 8))
+        pixels.rect(x - half, feet - 25 + row + laugh, half * 2 + 1, 1, mix((206, 156, 246), (134, 84, 190), row / 8))
+    for dx, dy in ((-8, -21), (-2, -24), (5, -22), (11, -19)):
+        pixels.rect(x + dx, feet + dy + laugh, 2, 1, (250, 236, 255))
+    for dx in (-2, 2):
+        pixels.rect(x + dx, feet - 14, 1, 1 if clock % 3.4 < .15 else 2, (44, 32, 50))
+    pixels.rect(x - 1, feet - 10, 3, 1, (150, 74, 84))
+    # The name tag.
+    pixels.rect(x - 3, feet - 7, 7, 3, (250, 250, 255))
+    pixels.rect(x - 3, feet - 7, 7, 1, (232, 84, 104))
+    pixels.rect(x - 2, feet - 5, 5, 1, (90, 90, 110))
+
+
+def _pearl(pixels, x, feet, clock, bob):
+    gape = 9 + round(math.sin(clock * 1.2))
+    pixels.disc(x, feet - 8, 17, (206, 236, 255), .3 + .05 * math.sin(clock * 2), soft=True)
+    for row in range(8):
+        half = round(17 * math.sqrt((row + 1) / 8))
+        for dx in range(-half, half + 1):
+            pixels.dot(x + dx, feet - gape - 8 + row, (176, 120, 168) if (dx * 8 // (half + 1)) % 2 else (214, 158, 196))
+    pixels.rect(x - 14, feet - gape, 29, gape - 5, (72, 40, 74))
+    pixels.rect(x - 11, feet - 7, 23, 2, (236, 150, 168))
+    for row in range(6):
+        half = round(17 * math.sqrt(1 - (row / 6.5) ** 2))
+        for dx in range(-half, half + 1):
+            pixels.dot(x + dx, feet - 5 + row, (150, 98, 148) if (dx * 8 // (half + 1)) % 2 else (190, 134, 178))
+    pixels.disc(x, feet - 9, 3.2, (240, 244, 255))
+    pixels.rect(x - 1, feet - 11, 2, 1, WHITE)
+    for index in range(3):
+        life = (clock * .45 + index / 3) % 1
+        pixels.dot(x - 10 + index * 10 + math.sin(clock * 2 + index), feet - 14 - life * 14, (200, 240, 255), .8 * (1 - life))
+
+
+def _ferry(pixels, x, feet, clock, bob):
+    float_, lamp = round(math.sin(clock * 1.1) * .8), (255, 214, 130)
+    y = feet + float_
+    pixels.disc(x - 13, y - 17, 11, lamp, .34, soft=True)
+    # The figure, and the pole it leans on.
+    for row in range(18):
+        half = 2 + row // 5 + (row in (3, 4, 5))
+        pixels.rect(x + 1 - half, y - 21 + row, half * 2 + 1, 1, mix((92, 84, 120), (48, 44, 70), row / 18))
+    pixels.rect(x - 1, y - 18, 3, 3, (12, 10, 18))
+    for dx in (-1, 1):
+        pixels.dot(x + dx, y - 17, (170, 240, 255))
+    pixels.line(x + 8, y - 28, x + 5, y + 2, (166, 122, 82))
+    pixels.rect(x - 14, y - 21, 1, 17, (120, 86, 60))
+    pixels.rect(x - 15, y - 18, 3, 3, lamp)
+    for row in range(5):
+        pixels.rect(x - 19 + row, y - 5 + row, 39 - row * 2, 1, mix((166, 116, 78), (92, 62, 48), row / 5))
+    pixels.rect(x - 20, y - 6, 3, 2, (190, 142, 98))
+    pixels.rect(x + 18, y - 6, 3, 2, (190, 142, 98))
+    for index in range(5):
+        pixels.rect(x - 22 + index * 10 + math.sin(clock + index) * 2, feet + 1, 5, 1, (180, 232, 246), .55)
+
+
+def _double(pixels, x, feet, clock, bob):
+    for row in range(29):
+        half = 13 - abs(row - 18) * .3 if row > 6 else 3 + row * 1.2
+        pixels.rect(x - half, feet - 28 + row, half * 2, 1, mix((190, 170, 250), (96, 84, 160), row / 29))
+        pixels.dot(x - half, feet - 28 + row, (236, 226, 255))
+        pixels.rect(x - half + 3, feet - 28 + row, max(0, half * 2 - 6), 1, (58, 52, 104), .8)
+    gold = ((255, 240, 190), (255, 206, 110), (214, 146, 70))
+    layer = Pixels(WIDTH, TALL)
+    tap = 1 if clock % 2.4 < .2 else 0
+    flipped_hero(layer, x - 7 - tap, feet - 2, gold, True, clock=clock, hand=(11, 14))
+    for y in range(feet - 25, feet - 1):
+        for dx in range(-9, 10):
+            if layer.rows[y][x + dx]:
+                pixels.dot(x + dx, y, mix(layer.rows[y][x + dx], (226, 214, 255), .15))
+    for index in range(3):
+        shine = max(0, math.sin(clock * 1.7 + index * 2.1))
+        px, py = x - 9 + index * 8, feet - 20 + index * 5
+        for dx, dy in ((0, 0), (1, 0), (-1, 0), (0, 1), (0, -1)):
+            pixels.dot(px + dx, py + dy, WHITE, shine * (1 if dx == dy == 0 else .5))
+
+
+def _collector(pixels, x, feet, clock, bob):
+    inks = ((255, 140, 170), (150, 220, 255), (170, 240, 170), (250, 206, 120))
+    for shelf in range(2):
+        top = feet - 9 - shelf * 10
+        pixels.rect(x - 22, top, 29, 1, (190, 142, 98))
+        pixels.rect(x - 22, top + 1, 29, 1, (112, 80, 56))
+        for index in range(4):
+            left, ink = x - 20 + index * 7, inks[(index + shelf * 2) % 4]
+            pixels.rect(left - 1, top - 1, 5, 1, (150, 50, 74))
+            pixels.rect(left, top - 4, 3, 3, ink)
+            pixels.dot(left + 1, top - 5, mix(ink, WHITE, .5))
+            hum = max(0, math.sin(clock * 2 + index * 1.7 + shelf))
+            pixels.disc(left + 1, top - 3, 3, ink, .3 * hum, soft=True)
+    for left in (x - 22, x + 6):
+        pixels.rect(left, feet - 20, 1, 20, (112, 80, 56))
+    # The guard is very small. The hat helps.
+    g = x + 14
+    pixels.rect(g - 2, feet - 8 + bob, 6, 6, (58, 74, 140))
+    pixels.rect(g - 2, feet - 12 + bob, 6, 4, (236, 196, 160))
+    pixels.rect(g - 3, feet - 14 + bob, 8, 2, (40, 50, 100))
+    pixels.dot(g, feet - 14 + bob, GOLD)
+    for dx in (-1, 1):
+        pixels.dot(g + dx, feet - 11 + bob, (30, 26, 40))
+    pixels.rect(g - 1, feet - 9 + bob, 3, 1, (120, 80, 60))
+    for dx in (-1, 2):
+        pixels.rect(g + dx, feet - 2, 1, 2, (30, 34, 60))
+
+
+STRANGE = {"vending": _vending, "snails": _snails, "dentist": _dentist, "bell": _bell, "ghost": _ghost, "cat": _cat, "audit": _audit, "lift": _lift,
+           "ring": _ring_of_caps, "fungus": _fungus, "pearl": _pearl, "ferry": _ferry, "double": _double, "collector": _collector}
 
 
 def hoard(pixels, x, clock, left=1.0):
@@ -845,6 +1050,20 @@ def dust(pixels, depth, clock):
     for index in range(10):
         life = (clock * .09 + index * .1) % 1
         pixels.dot((index * 29 + math.sin(clock * .5 + index) * 5) % WIDTH, 48 - life * 34, glow, .55 * math.sin(math.pi * life))
+    if depth == "mushrooms":
+        for index in range(22):
+            life = (clock * .06 * (1 + index % 3 * .3) + index * .143) % 1
+            pixels.dot((index * 23.7 + 6 * math.sin(clock * .4 + index)) % WIDTH, 58 - life * 50, ((255, 176, 220), (176, 246, 214), (222, 196, 255))[index % 3], .8 * math.sin(math.pi * life))
+    elif depth == "halls":
+        for x in range(0, WIDTH, 3):
+            if math.sin(x * .27 + clock * 1.1) > .6:
+                pixels.rect(x, 56 + x % 4, 3, 1, (206, 246, 255), .4)
+    elif depth == "vaults":
+        for index in range(12):
+            glint = max(0, math.sin(clock * .9 + index * 1.9)) ** 12
+            x, y = (index * 43.3 + 9) % WIDTH, 12 + index * 17.7 % 36
+            for dx, dy, soft in ((0, 0, 1), (1, 0, .5), (-1, 0, .5), (0, 1, .5), (0, -1, .5)):
+                pixels.dot(x + dx, y + dy, ((255, 190, 226), (190, 240, 255), (255, 244, 190))[index % 3], glint * soft)
     drop = clock % 5.3
     x = 24 + int(clock / 5.3) * 37 % 80
     if drop < .7:
@@ -900,7 +1119,7 @@ def map_cell(cell):
 
 
 def map_canvas(trip, chosen, clock, back):
-    canvas, pixels = Canvas(), cavern(trip.depth, 0, "map", 0, ()).copy()
+    canvas, pixels = Canvas(), cavern(setting(trip), 0, "map", 0, ()).copy()
     known, floor = trip.known(), trip.floor
     line = (164, 164, 180)
     for cell, way, other in _map_doors(known, floor):
@@ -922,7 +1141,7 @@ def map_canvas(trip, chosen, clock, back):
         if here:
             pixels.rect(col + 1, row * 2 + 3, 17, 1, ink)
     canvas.pixels(1, 1, pixels)
-    draw_title(canvas, 2, 3, f"Floor {trip.depth}", tone(trip.depth)[3], clock=clock, right=124)
+    draw_title(canvas, 2, 3, f"Floor {trip.depth}", tone(setting(trip))[3], clock=clock, right=124)
     for cell, kind in known.items():
         col, row = map_cell(cell)
         icon, name, _ = KINDS[kind]
@@ -933,7 +1152,8 @@ def map_canvas(trip, chosen, clock, back):
         if cell == floor.way_down and (trip.was_in(cell) or kind in ("boss", "elite")):
             below = below or "way down"
         lay(canvas, row + 1, col + 10 - len(below) // 2, [(below, mix(ink, MUTED, .5))])
-    hint(canvas, 36, 1, WIDTH, (("← ↑ ↓ →", "look"), ("Enter", "walk there"), (back, "close the map")), ink=tone(trip.depth)[3])
+    hint(canvas, 36, 1, WIDTH, (("← ↑ ↓ →", "look"), ("Enter", "walk there"), (back, "close the map")), ink=tone(setting(trip))[3])
+    center(canvas, 34, [(trip.region.name, mix(tone(setting(trip))[3], WHITE, .3), True)])
     return canvas
 
 
@@ -1046,6 +1266,16 @@ def raised(pixels, depth):
                 below = mix(mix(ground, dark, .85), (10, 11, 16), clamp((y - edge + 10) / 16))
                 old = result.rows[y][x] if y < edge else None
                 result.rows[y][x] = mix(old, below, (y - edge + 10) / 10) if old is not None else below
+    return result
+
+
+def lifted(pixels, up=20, deep=(22, 16, 24)):
+    """A scene moved up, melting into dark ground that has room for words."""
+    tall = len(pixels.rows)
+    result = Pixels(WIDTH, tall)
+    for y in range(tall):
+        under = pixels.rows[min(tall - 1, y + up)]
+        result.rows[y] = [mix(color, deep, max(0, min(1, (y - 40) / 12))) for color in under]
     return result
 
 

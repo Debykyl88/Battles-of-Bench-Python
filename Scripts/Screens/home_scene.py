@@ -3,7 +3,7 @@ from functools import lru_cache
 import math
 import random
 
-from Scripts.Screens import duel_art as art
+from Scripts.Screens import duel_art as art, fish_art
 from Scripts.Screens.canvas import (
     EDGE, GOLD, HEIGHT, INK, MUTED, WIDTH, Canvas, Pixels, clamp, dim, draw_title, ease_out, hint, lay, mix,
     span, text_width,
@@ -35,6 +35,7 @@ SPOTS = (
     Spot("experience", "e", "Gold press", 8, 85, 71, (78, 26, 92, 54), (255, 220, 140)),
     Spot("settings", "s", "Settings", 8, 101, 86, (94, 22, 108, 54), (255, 190, 140)),
     Spot("profiles", "p", "Profiles", 8, 117, 101, (111, 18, 125, 54), (160, 212, 246)),
+    Spot("aquarium", "a", "Aquarium", 35, 112, 82, (98, 54, 125, 69), (140, 220, 236)),
 )
 
 
@@ -295,7 +296,7 @@ def flipped_hero(pixels, x, feet, stops, left, **look):
 def _outline(name):
     """The pixels of one piece of furniture."""
     plain = Pixels(WIDTH, HEIGHT * 2)
-    draw = {"door": _door, "character": _mirror, "inventory": _chest, "guide": _hearth, "experience": _press, "settings": _bench,
+    draw = {"door": _door, "character": _mirror, "inventory": _chest, "guide": _hearth, "experience": _press, "settings": _bench, "aquarium": lambda pixels: None,
             "profiles": lambda pixels: _books(pixels, (), 0)}[name]
     draw(plain)
     return frozenset((x, y) for y, row in enumerate(plain.rows) for x, color in enumerate(row) if color is not None and y < FLOOR)
@@ -370,6 +371,7 @@ def home_canvas(look, clock, period, clock_text="", *, appear=1.0):
     pose = "stride" if look["walking"] and int(clock * 8) % 2 else "stand"
     pixels.rect(round(look["hero"]), 59, 12, 1, (10, 8, 14), .35)
     flipped_hero(pixels, look["hero"], 59, look["stops"], look["left"], pose=pose, clock=clock, hand=(11, 14))
+    fish_art.small_tank(pixels, 100, 54, clock, look.get("fish", ()), look["chosen"] == "aquarium")
     canvas = Canvas()
     canvas.pixels(1, 1, pixels)
     draw_title(canvas, 2, 3, "Your house", GOLD, clock=clock, right=124)

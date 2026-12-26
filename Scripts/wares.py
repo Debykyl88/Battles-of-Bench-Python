@@ -15,7 +15,7 @@ STALL = 2  # items per category and day
 # From plain to divine, with what each rarity grows per level, its critical damage and its price.
 RARITIES = {"02": (.03, 22, .8), "03": (.04, 28, 1.0), "0d": (.045, 42, 1.4), "0e": (.05, 70, 2.0)}
 ORDER = tuple(RARITIES)
-SIMILAR = {"08": "02", "0b": "02", "07": "03", "0c": "03"}
+SIMILAR = {"08": "02", "0b": "02", "07": "03", "0c": "03", "0f": "0e"}
 CHANCES = (.3, .45, .2, .05)
 COVERED = {-1: .92, 0: 1.0, 1: 1.1}
 WINS, ODD_WINS = 3, 8
@@ -146,11 +146,11 @@ def worth(category, parts):
     return float(parts[4]) * (1 + float(parts[8])) ** int(parts[3])
 
 
-def _fields(category, kind, rarity, name, level, power, critical, story, ability, growth, *, substat=("None", 0), refine=0):
+def _fields(category, kind, rarity, name, level, power, critical, story, ability, growth, *, substat=("None", 0), refine=0, awake=""):
     """The saved fields of an item whose worth at this level is power."""
     if category == "Weapons":
         base = max(1, int(power / (1 + growth) ** level / (1 + .25 * critical / 100)))
-        parts = kind, rarity, name, level, base, critical, *substat, story, growth, ability, 0, refine
+        parts = kind, rarity, name, level, base, critical, *substat, story, growth, ability, 0, refine, *((awake,) if awake else ())
     else:
         parts = kind, rarity, name, level, max(.01, int(100 * power / (1 + growth) ** level) / 100), story, ability, 0, growth
     return tuple(map(str, parts))
@@ -340,7 +340,7 @@ def _alike(category, parts, rng, name, *, factor=1.0, rarity=None, trait="", cri
     if category == "Weapons":
         growth = float(parts[9]) if same else RARITIES[rarity][0]
         critical = float(parts[5]) if critical is None else critical
-        extra = dict(substat=(parts[6], parts[7]), refine=given.refine)
+        extra = dict(substat=(parts[6], parts[7]), refine=given.refine, awake=given.awake)
     else:
         growth, critical, extra = float(parts[8]), 0, {}
     ability = own[0] if own else trait

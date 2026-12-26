@@ -79,6 +79,30 @@ SPRITES = {
         "...b..........", "..bbb.........", ".gggggggggggg.", "dLlLLLLLLLLLLd", "dLlLLLLLLLLLLd", "dLLLLLLLLLLLDd", ".gggggggggggg.", "dLlLLLLLLLLLLd",
         "dLLLLLLLLLLLDd", "dLLLLLLLLLLDDd", ".gggggggggggg.", "..........bbb.", "...........b..",
     ),
+    "toothpick": (
+        "............lw", "...........lLl", "..........lLL.", ".........lLL..", "........lLL...", ".......lLL....", "......lLL.....", ".....lLL......",
+        "....lLL.......", "...vvL........", "..vvv.........", ".gvg..........", "ggg...........", "dg............",
+    ),
+    "mitts": (
+        "...pppppppp...", "..pPPPPPPPPp..", "..LLLLLLLLLL..", "pLLlLLLLLlLLLp", "pLLLLLwLLLLLLp", "pLlLLwwwLLlLLp", "pLLLLLwLLLLLLp", "PpLLLLLLLLLLpP",
+        ".PLLlLLLLlLLP.", "..LLLLLLLLLL..", "..LlLLLLLLlL..", "..dLLLddLLLd..", "..dddd..dddd..",
+    ),
+    "nightcap": (
+        "......LLL.....", "....LLlLLLL...", "...LlLLLLLLL..", "..LLLLwLLLdLL.", "..LlLLLLLd.dLL", ".LLLLLLwLL..dL", ".LLwLLLLLLd..d", ".LLLLLLLwLL.ww",
+        "LLLlLLLLLLL.ww", "wwwwwwwwwwww..", "wWwwWwwWwwWw..", ".wwwwwwwwww...",
+    ),
+    "lantern": (
+        ".....gggg.....", "....g....g....", "....gggggg....", "...gddddddg...", "...gLwwwwLg...", "..gLwwwwwwLg..", "..gLwwllwwLg..", "..gLwwllwwLg..",
+        "..gLLwwwwLLg..", "...gLLLLLLg...", "...gddddddg...", "....gggggg....",
+    ),
+    "robe": (
+        "....LL..LL....", "...LLLggLLL...", "..LLlLLLLlLL..", ".LLLLLwwLLLLL.", "LLlLLLwwLLLlLL", "LLL.LLwwLL.LLL", "LL..LlwwlL..LL", "dd..ggggggg.dd",
+        "....LLwwLL....", "...LLlwwlLL...", "...LLLwwLLL...", "..LLlLwwLlLL..", "..LLLLwwLLLL..", "..dddddddddd..",
+    ),
+    "pointer": (
+        "...........ww.", "..........wLLw", "..........LLL.", ".........bbL..", "........bb....", ".......bb.....", "......vb......", ".....bbvv.....",
+        "....bb........", "...bb.........", "..gg..........", ".bb...........", "bb............", "b.............",
+    ),
     "muffs": (
         "....gggggg....", "..ggg....ggg..", ".gg........gg.", ".g..........g.", ".g..........g.", "ddd........ddd", "dlLd......dlLd", "dLLLd....dLLLd",
         "dLLLd....dLLLd", "dLLLd....dLLLd", "dLLd......dLLd", "ddd........ddd",

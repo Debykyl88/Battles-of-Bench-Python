@@ -89,6 +89,13 @@ Sounds/
 !/Sounds/cave_splash.wav
 !/Sounds/cave_steps.wav
 !/Sounds/cave_take.wav
+!/Sounds/cave_fuse.wav
+!/Sounds/cave_halls.wav
+!/Sounds/cave_mushrooms.wav
+!/Sounds/cave_shard.wav
+!/Sounds/cave_spores.wav
+!/Sounds/cave_third.wav
+!/Sounds/cave_vaults.wav
 !/Sounds/cave_whisper.wav
 !/Sounds/duel_arrow.wav
 !/Sounds/duel_bleed.wav
@@ -156,6 +163,7 @@ Sounds/
 !/Sounds/duel_win_1.wav
 !/Sounds/duel_win_2.wav
 !/Sounds/duel_win_3.wav
+!/Sounds/forge_awaken.wav
 !/Sounds/forge_bloom.wav
 !/Sounds/forge_chime.wav
 !/Sounds/forge_crack.wav
@@ -273,6 +281,34 @@ Sounds/
 !/Sounds/steppe_swap.wav
 !/Sounds/steppe_tap.wav
 !/Sounds/steppe_won.wav
+!/Sounds/scene_peak.wav
+!/Sounds/peak_climb.wav
+!/Sounds/peak_stones.wav
+!/Sounds/peak_crack.wav
+!/Sounds/peak_tiptoe.wav
+!/Sounds/peak_rest.wav
+!/Sounds/peak_hum.wav
+!/Sounds/peak_wake.wav
+!/Sounds/peak_wings.wav
+!/Sounds/peak_gust.wav
+!/Sounds/peak_tail.wav
+!/Sounds/peak_won.wav
+!/Sounds/scene_ruins.wav
+!/Sounds/scene_bench.wav
+!/Sounds/scene_dusk.wav
+!/Sounds/scene_pond.wav
+!/Sounds/scene_cast.wav
+!/Sounds/scene_nibble.wav
+!/Sounds/scene_bite.wav
+!/Sounds/scene_catch.wav
+!/Sounds/scene_stamp.wav
+!/Sounds/ruins_door.wav
+!/Sounds/ruins_turn.wav
+!/Sounds/ruins_mirror.wav
+!/Sounds/ruins_weight.wav
+!/Sounds/ruins_star.wav
+!/Sounds/ruins_hint.wav
+!/Sounds/ruins_solved.wav
 
 # tests
 **/tests/

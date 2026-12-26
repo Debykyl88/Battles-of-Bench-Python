@@ -69,7 +69,7 @@ SIMPLE_DESCRIPTIONS = {
     "clear_screen_setup": "Show the window check at the next start.",
     "clear_setup": "Show the welcome and begin a new save at the next start.",
     "reset_daily": "Give back every daily charge at once.",
-    "reset_item_levels": "Put every item back to level 1 and refinement 1.",
+    "reset_item_levels": "Put every item back to level 1 and refinement 1, and undo awakenings.",
     "reset_settings": "Put settings and keys back to their defaults.",
     "backup_count": "Set how many backups to keep. Lowering this can delete older ones.",
 

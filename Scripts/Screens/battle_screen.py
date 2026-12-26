@@ -1,4 +1,4 @@
-from Scripts.Classes.duel import CHARGE, DuelState, Guard
+from Scripts.Classes.duel import DuelState, Guard
 from Scripts.Classes.roster import bindings
 from Scripts.audio_controls import apply_preset, effect, reset_effects
 from Scripts.achievements import record_feat
@@ -11,8 +11,8 @@ from Scripts.journeys import journey_of
 import math
 import random
 from Scripts.encounters import (
-    TRAIT_DESCRIPTIONS, Expedition, brew, enter_phase, equipped_traits, finish_action, gear_drop, guard_key, healing_factor,
-    interrupt, mend, next_phase, plan_of, scaled_enemy, scaled_gang, store_gear,
+    TRAIT_DESCRIPTIONS, Expedition, brew, bubble, enter_phase, equipped_traits, finish_action, gear_drop, guard_key, healing_factor,
+    interrupt, mend, mirror, next_phase, plan_of, scaled_enemy, scaled_gang, smoulder, store_gear, touch,
 )
 from Scripts.Screens.canvas import Canvas, Stage, ease_out, play_frames, span
 import shutil
@@ -85,7 +85,11 @@ def player_turn():
                 focus = index
                 battle_show_data(True, focus=focus)
             elif _left_click(pressed) and index is not None:
-                move = moves[index]
+                if index == 7:
+                    if journey_of(getattr(game, "expedition", None)).bribe_price() is not None and bribe():
+                        return
+                    continue
+                move = "pause" if index == commands else moves[index]
             elif _left_click(pressed) and fight.crowded:
                 foe = foe_target(pressed, fight)
                 if foe is not None and foe.hp > 0:
@@ -102,22 +106,21 @@ def player_turn():
                 aim(fight.after(api.enemy, 1 if pressed in ("right", "tab") else -1))
             elif move is None and pressed == "enter" and focus is not None:
                 move = moves[focus]
+            elif move is None and pressed == "b" and journey_of(getattr(game, "expedition", None)).bribe_price() is not None:
+                if bribe():
+                    return
+            elif move is None and pressed in ("esc", str(getattr(bind, "back", "esc")).lower()):
+                move = "pause"
             elif move is None and pressed in SECRET_KEYS:
                 game.goto = lambda: secret_turn(pressed)
                 return
-        if move == "forfeit":
-            if confirm_withdrawal():
-                away = journey_of(getattr(game, "expedition", None)).step_out(player)
-                if away is not None:
-                    reset_effects(name="low_health")
-                    reset_effects(name="boss")
-                    game.goto = away
-                    return
-                # Giving up is a defeat, with the same losses and partial XP.
-                reset_effects(name="low_health")
-                reset_effects(name="boss")
-                animate("defeat", "finish")
-                game.goto = battle_lose
+        if move in ("pause", "forfeit"):
+            choice = pause(asking=move == "forfeit")
+            if choice == "leave":
+                _leave_fight()
+                return
+            if choice == "settings":
+                game.goto = _open_settings
                 return
             battle_show_data(True, focus=focus)
         elif move == "heal":
@@ -139,38 +142,64 @@ def player_turn():
 
 
 def duel_keys(bind):
-    """Every command and its key. Forfeit comes last, because it is no card like the others."""
+    """Every command and its key. Forfeit comes last, because only the pause menu shows it."""
     keys = dict(bindings(bind), heal=getattr(bind, "heal", "h").lower())
     forfeit = getattr(bind, "forfeit", "f").lower()
     return dict(keys, guard=guard_key({*keys.values(), forfeit}), forfeit=forfeit)
 
 
-def confirm_withdrawal():
-    from Scripts.functions import animations_enabled, game, bind, setting
-    from Scripts.Screens.battle_layout import withdraw_canvas, withdraw_target
-    run = getattr(game, "expedition", None)
-    journey = journey_of(run)
-    lines, words = journey.warning(), dict(question=journey.question, way_out=journey.way_out)
-    backdrop = _stage.shown or Canvas()
-    selected = False
-    if animations_enabled():
-        play_frames(.16, lambda t: _stage.show(withdraw_canvas(backdrop, lines, selected, t, **words)))
-    while True:
-        _stage.show(withdraw_canvas(backdrop, lines, selected, **words))
-        event = key(mouse=getattr(setting, "mouse_controls", False), hover=True)
-        if isinstance(event, dict):
-            target = withdraw_target(event)
-            if target is not None:
-                if _left_click(event):
-                    return target
-                selected = target
-        elif event in ("esc", bind.back, bind.deny):
-            return False
-        elif event in ("left","right","tab"):
-            selected = not selected
-            _cue("map_switch2", channel="sound")
-        elif event in ("enter",bind.confirm):
-            return selected
+def pause(asking=False):
+    """The pause menu of a fight, in front of the arena. asking begins at the way out.
+
+    Returns "settings", "leave", or None to go on fighting.
+    """
+    from Scripts.functions import animations_enabled, enemy, game, player, setting
+    from Scripts.Screens import battle_motion as motion, cave_cards as cards
+    from Scripts.Screens.canvas import INK
+    from Scripts.Screens.cave_rooms import BAD, _esc, pick_card
+
+    journey = journey_of(getattr(game, "expedition", None))
+    top = motion.TOP if getattr(setting, "battle_log", True) else motion.LOW_TOP
+    ground = motion.draw_arena(player, enemy, _clock() if animations_enabled() else 0.0, top=top, state=player.duel_state)
+    options = [cards.Card("→", (150, 240, 170), "Continue", (("Back to the fight.", INK),), "it is your turn"),
+               cards.Card("⚙", (190, 220, 255), "Settings", (("Sound, keys, colors and the rest.", INK),), "the fight waits"),
+               cards.Card("⚑", (255, 150, 140), journey.way_out, tuple((line, INK) for line in journey.warning()), "the fight ends")]
+    keys = (("← →", "look"), ("Enter", "choose"), (_esc(), "keep fighting"))
+    try:
+        while True:
+            words = [[(f"{journey.question} Choose the card to confirm.", BAD, True)]] if asking else []
+            picked = pick_card("Pause", options, ground, words=words, keys=keys, first=2 if asking else 0)
+            if picked == 1:
+                return "settings"
+            if picked != 2:
+                return None
+            if asking:
+                return "leave"
+            asking = True
+    finally:
+        # The cards were drawn over everything the fight had on the screen.
+        _stage.reset()
+
+
+def _open_settings():
+    from Scripts.Settings.screen import settings
+    from Scripts.functions import game
+
+    settings(player_turn, "Back to battle")
+    # The page has covered the arena, and the health bars must not run again.
+    _stage.reset()
+
+
+def _leave_fight():
+    """Give up. That is a defeat, with the same losses and partial XP, unless the journey knows a better way."""
+    from Scripts.functions import game, player
+
+    away = journey_of(getattr(game, "expedition", None)).step_out(player)
+    reset_effects(name="low_health")
+    reset_effects(name="boss")
+    if away is None:
+        animate("defeat", "finish")
+    game.goto = away or battle_lose
 
 
 def drink_potion():
@@ -180,18 +209,22 @@ def drink_potion():
         _cue("error2", channel="sound")
         battle_show_data(True)
         return False
-    free = player.duel_turn >= player.next_free_drink
+    boons = getattr(player, "boons", None)
+    free = player.duel_turn >= player.next_free_drink or bool(boons and boons.best("snack"))
     percent = HEALING_POTION_HEAL_PERCENT
     if "Second Wind" in player.combat_traits and player.hp * 2 < player.total_hp:
         percent += 8
     percent *= journey.potion_power
-    amount = min(player.total_hp-player.hp, round(player.total_hp*percent/100*healing_factor(enemy, player)*player.healing_received_multiplier))
+    whole = round(player.total_hp*percent/100*healing_factor(enemy, player)*player.healing_received_multiplier)
+    amount = min(player.total_hp-player.hp, whole)
     animate("heal", "windup")
     journey.use_potion(player)
     record_feat(player, potions_drunk=1)
-    player.hp += amount
+    _restore(player, whole)
+    if boons:
+        boons.drank(player)
     player.next_free_drink = player.duel_turn + 2
-    if not free:
+    if not free and "Well Rested" not in player.combat_traits:
         player.potion_slow = 2
     player.save()
     _record_battle_action("player", f"Drank a potion. Recovered {amount} HP.")
@@ -235,7 +268,7 @@ def settle_defeat():
     else:
         player.save()
         abandon_expedition()
-    return Defeat(fight.name, left, whole, earned, gold, *lost, balance, start, random.choice(JOURNEYS), place=fight.foes[0].name)
+    return Defeat(fight.name, left, whole, earned, gold, *lost, balance, start, random.choice(JOURNEYS), place=getattr(fight, "place", None) or fight.foes[0].name)
 
 
 def battle_lose():
@@ -466,6 +499,10 @@ def update_health_audio(player):
 
 def _change_phases(fight):
     """Strong foes fight on differently from half of their health."""
+    for foe, name, story in fight.body.changes(fight) if fight.body is not None else ():
+        effect("speed", 1.08, bus="music", duration=1.6, layer="boss")
+        _record_battle_action("enemy", story, foe)
+        animate("phase", "finish", foe=foe, banner=name)
     for foe in fight.alive:
         phase = next_phase(foe)
         if phase is None:
@@ -478,6 +515,15 @@ def _change_phases(fight):
         animate("phase", "finish", foe=foe, before=standing, banner=phase.name)
 
 
+def _restore(player, amount):
+    """Heal the hero in a fight. Returns the health gained. What is too much may become a shield."""
+    gained = max(0, min(player.total_hp - player.hp, round(amount)))
+    player.hp += gained
+    if getattr(player, "boons", None):
+        player.boons.overflow(player, amount - gained)
+    return gained
+
+
 def _clear_fallen(fight):
     """Let beaten foes leave. Returns whether anyone is still standing."""
     from Scripts import functions as api
@@ -486,14 +532,35 @@ def _clear_fallen(fight):
         # Raised skeletons fall apart together with their master.
         if getattr(foe, "summoner", None) is not None and foe.summoner.hp <= 0:
             foe.hp = 0
+    if fight.body is not None:
+        fight.body.settle(fight)
     fallen = [foe for foe in fight.foes if foe.hp <= 0 and id(foe) not in fight.gone]
-    standing = bool(fight.alive)
+    standing = bool(fight.alive or fight.waiting)
     boons = getattr(api.player, "boons", None)
     if fallen and boons and api.player.hp > 0:
-        api.player.hp = min(api.player.total_hp, api.player.hp + boons.felled(api.player, len(fallen)))
+        state = getattr(api.player, "duel_state", None)
+        _restore(api.player, boons.felled(api.player, len(fallen), state))
+        blast = boons.burst(api.player, state, fallen, fight.alive) if state is not None else []
+        for foe, damage in blast:
+            foe.hp -= min(foe.hp, damage)
+        if blast:
+            _record_battle_action("player", f"It exploded. The others took {sum(damage for _, damage in blast)}.")
+            animate("burn", "impact", amount=blast[0][1], foe=blast[0][0])
+            fight.gone.update(map(id, fallen))
+            animate("fall", "finish", foe=fallen[0], falling=fallen[1:])
+            return _clear_fallen(fight)
+    if fallen and api.player.hp > 0 and any(getattr(foe, "personality", "") == "Bursting" for foe in fallen):
+        api.player.embers, api.player.spores = 3, True
+        _record_battle_action("player", "It bursts. You breathe in at exactly the wrong moment.")
     if fallen:
         animate("fall" if standing else "victory", "finish", foe=fallen[0], falling=fallen[1:])
     fight.gone.update(map(id, fallen))
+    before = len(fight.foes)
+    second = fight.relieve()
+    if second is not None:
+        api.enemy = second
+        _record_battle_action("enemy", f"{title(second)} has been waiting behind the door.", second)
+        animate("phase", "finish", foe=second, before=before, banner=title(second))
     if standing and api.enemy.hp <= 0:
         api.enemy = fight.after(api.enemy)
     return standing
@@ -686,7 +753,7 @@ def battle_show_data(player_turn=False, focus=None):
 # Seconds at the default turn delay, and the sound that opens each beat.
 BEATS = {"windup": .5, "impact": .95, "finish": 1.25}
 # Moves that take shorter or longer than their beat.
-PACE = {"poison": .6, "burn": .6, "bleed": .6, "guard": .62, "staggered": .7, "foe_guard": .75, "mend": .85, "shark": .95, "pigeons": .95, "fall": .7, "phase": 1.7}
+PACE = {"nap": 1.1, "shard": .7, "splinter": .7, "poison": .6, "burn": .6, "bleed": .6, "guard": .62, "staggered": .7, "foe_guard": .75, "mend": .85, "shark": .95, "pigeons": .95, "fall": .7, "phase": 1.7}
 WINDUP_CUES = {"attack": "duel_swing", "skill": "duel_swing", "ult": "duel_charge", "riposte": "duel_swing", "heal": "duel_drink"}
 IMPACT_CUES = {"attack": "duel_hit", "skill": "duel_shatter", "ult": "duel_hammer", "riposte": "duel_hit", "heal": "duel_heal"}
 # Classes that replace the Warrior's sounds: (windup, impact) for each move.
@@ -700,10 +767,10 @@ CLASS_CUES = {
 GUARD_CUES = {"ranger": "duel_dodge", "mage": "duel_ward", "paladin": "duel_ward"}
 WOUND_CUES = {"poison": "duel_poison", "burn": "duel_burn", "rescue": "duel_rescue"}
 PLAN_CUES = {"heavy": "duel_heavy", "counter": "duel_counter"}
-QUIET_CUES = {"guard": "duel_guard", "mend": "duel_mend", "foe_guard": "duel_foe_guard", "staggered": "duel_stagger", "bleed": "duel_bleed", "shark": "duel_shark",
+QUIET_CUES = {"nap": "cave_spores", "shard": "cave_shard", "splinter": "cave_shard", "guard": "duel_guard", "mend": "duel_mend", "foe_guard": "duel_foe_guard", "staggered": "duel_stagger", "bleed": "duel_bleed", "shark": "duel_shark",
               "pigeons": "duel_pigeons", "phase": "duel_phase", "fall": "duel_crumble"}
-GUARD_WORDS = {"slip": "You slipped away from", "moss": "The moss soaked up", "cactus": "The cactus vest stopped", "guard": "Your guard blocked", "mat": "The welcome mat softened", "tent": "The tent held back", "warrior": "Brace blocked", "ranger": "Sidestep avoided", "mage": "The ward absorbed", "paladin": "Blessing blocked"}
-FOE_CUES = {"fire": ("duel_inhale", "duel_fire"), "magic": ("duel_inhale", "duel_magic")}
+GUARD_WORDS = {"slip": "You slipped away from", "fog": "The fog swallowed", "undo": "Undo! That never happened:", "moss": "Your shield soaked up", "cactus": "The cactus vest stopped", "guard": "Your guard blocked", "mat": "The welcome mat softened", "tent": "The tent held back", "warrior": "Brace blocked", "ranger": "Sidestep avoided", "mage": "The ward absorbed", "paladin": "Blessing blocked"}
+FOE_CUES = {"fire": ("duel_inhale", "duel_fire"), "magic": ("duel_inhale", "duel_magic"), "gust": ("peak_wings", "peak_gust"), "sweep": ("duel_swing", "peak_tail")}
 
 
 def _beat_cue(move, beat, name, critical, prevented, kind="warrior", plan="strike"):
@@ -815,9 +882,25 @@ def _ailments_bite(state, foe):
         damage = min(foe.hp, damage)
         if damage:
             foe.hp -= damage
-            _record_battle_action("player", f"{word} dealt {damage} damage.")
+            fed = _restore(player, state.boons.fed(player, kind, damage)) if state.boons else 0
+            _record_battle_action("player", f"{word} dealt {damage} damage." + (f" Restored {fed} HP." if fed else ""))
             animate(kind, "impact", amount=damage, foe=foe)
     return foe.hp <= 0
+
+
+def _ring_out(fight, hit=True):
+    """In the Crystal Vaults, every fifth hit flies back at anyone."""
+    from Scripts.functions import player
+
+    if not hit or fight.ground is None or not fight.ground.rang() or player.hp <= 0 or not fight.alive:
+        return
+    foe, damage = fight.ground.shard(player, fight.alive)
+    if not damage:
+        return
+    target = player if foe is None else foe
+    target.hp -= damage
+    _record_battle_action("enemy" if foe is None else "player", f"A crystal threw it back at {'you' if foe is None else title(foe)}: {damage} damage.")
+    animate("shard" if foe is not None else "splinter", "impact", amount=damage, foe=foe or fight.alive[0])
 
 
 def enemy_attack():
@@ -831,7 +914,9 @@ def enemy_attack():
     if state is not None and _ailments_bite(state, foe):
         return
     plan, intent = plan_of(foe), getattr(foe, "intent", "strike")
-    if intent == "staggered":
+    if intent == "asleep":
+        _record_battle_action("enemy", "Sleeps through its turn.", foe)
+    elif intent == "staggered":
         _record_battle_action("enemy", "Too shaken to act!", foe)
         animate("staggered", "impact", foe=foe)
     elif intent == "guard":
@@ -843,6 +928,10 @@ def enemy_attack():
         best, gained = max(helped, key=lambda pair: pair[1])
         _record_battle_action("enemy", f"Handed out something hot. Restored {sum(amount for _, amount in helped)} HP.", foe)
         animate("mend", "impact", amount=gained, foe=best)
+    elif intent == "bubble":
+        covered = bubble(foe)
+        _record_battle_action("enemy", "Blew bubbles. Whoever is inside one takes half damage.", foe)
+        animate("foe_guard", "impact", foe=covered[0])
     elif intent == "mend":
         gained = mend(foe, foe.max_hp * .12)
         _record_battle_action("enemy", f"Restored {gained} HP.", foe)
@@ -853,7 +942,7 @@ def enemy_attack():
 
 
 def _strike_hero(state, foe, plan, intent):
-    from Scripts.functions import d, player
+    from Scripts.functions import d, game, player
 
     if foe.name == "Mossy" and intent == "heavy":
         _record_battle_action("enemy", "“So sorry about this.”", foe)
@@ -863,18 +952,23 @@ def _strike_hero(state, foe, plan, intent):
     guard = Guard()
     if state is not None:
         damage, guard = state.endure(player, damage, foe)
-        if player.hp > damage and guard.counter:
-            counter = max(1, round(state.reach(player, foe) * guard.counter / 100))
+        if player.hp > damage and (guard.counter or guard.returned):
+            counter = max(1, round(state.reach(player, foe) * guard.counter / 100) + round(guard.returned * (100 - foe.defense) / 100))
 
     named = guard.kind in ("guard", "mat", "slip", "moss", "cactus", "tent")
     blocked = guard.prevented if guard.kind in ("brace", "ward") or named else 0
     damage = min(player.hp, damage)
     player.hp -= damage
     drained = mend(foe, damage * .5) if intent == "drain" else 0
+    after = touch(player, foe, guard.blocked) if damage and player.hp > 0 else ""
+    if damage:
+        journey_of(getattr(game, "expedition", None)).hit(player, foe, damage)
     d.latest_action = f"{title(foe)} attacks for {damage} damage."
     d.last_battle_actor = "enemy"
-    _record_battle_action("enemy", ("" if intent == "strike" else f"{plan.name}! ") + f"Dealt {damage} damage." + (f" Restored {drained} HP." if drained else ""), foe)
+    _record_battle_action("enemy", ("" if intent == "strike" else f"{plan.name}! ") + f"Dealt {damage} damage." + (f" Restored {drained} HP." if drained else "") + (f" {after}" if after else ""), foe)
     animate("enemy", "impact", amount=damage, prevented=blocked, foe=foe, plan=intent, guard="warrior" if guard.kind == "guard" else None)
+    if guard.note:
+        _record_battle_action("player", guard.note)
     if guard.saved:
         player.hp = max(1, round(player.total_hp * guard.rescue / 100))
         _record_battle_action("player", f"Not today! You rise again with {player.hp} HP.")
@@ -889,12 +983,29 @@ def _strike_hero(state, foe, plan, intent):
         _record_battle_action("player", " ".join(filter(None, (softened, answer))))
     if counter:
         animate("riposte", "impact", amount=counter, foe=foe)
+    _ring_out(fight_of(foe), bool(damage))
 
 
 def _note_move(fight, state, move):
     """Foes that plan a counter remember whether the hero repeats a move."""
     for foe in fight.alive:
         foe.repeated_action = state.previous == move
+
+
+def bribe():
+    """Pay the foe that is aimed at to leave. It works once per fight."""
+    from Scripts.functions import enemy, game, player
+
+    run = getattr(game, "expedition", None)
+    price = journey_of(run).bribe(player, enemy)
+    if price is None:
+        _cue("error2", channel="sound")
+        return False
+    _record_battle_action("player", f"You pay {price:,} gold. {title(enemy)} remembers another appointment.")
+    enemy.hp = 0
+    _cue("scene_coins")
+    game.goto = after_attack
+    return True
 
 
 def raise_guard():
@@ -907,6 +1018,8 @@ def raise_guard():
     d.latest_action = ("Raised your guard on the beat." if firm else "Raised your guard.") + (" Your next skill hits harder." if state.counterweight else "")
     _record_battle_action("player", d.latest_action)
     animate("guard", "impact")
+    for foe in fight_of(enemy).alive:
+        mirror(foe, "guard")
     game.goto = after_attack
 
 
@@ -920,7 +1033,7 @@ def battle_attack(move="attack"):
         return
     fight = fight_of(enemy)
     animate(move, "windup")
-    charged = state.ultimate == CHARGE
+    charged = state.ultimate >= state.full
     _note_move(fight, state, move)
     strike = state.strike(player, enemy, move, others=fight.others(enemy))
     if strike.critical:
@@ -929,13 +1042,13 @@ def battle_attack(move="attack"):
             player.av = getattr(player, "av", 0) + 12
     actual_damage = min(enemy.hp, strike.damage)
     enemy.hp -= actual_damage
-    enemy.av = getattr(enemy, "av", 0) - strike.push
+    enemy.av = getattr(enemy, "av", 0) - (fight.ground.push(strike.push) if fight.ground is not None else strike.push)
     splash = [(foe, min(foe.hp, damage)) for foe, damage in strike.splash]
     for foe, damage in splash:
         foe.hp -= damage
     hit = [foe for foe, _ in splash]
     shoe = thrown(state, move)
-    stopped = [foe for foe in (enemy, *hit) if foe.hp > 0 and interrupt(foe, "skill" if shoe else move)]
+    stopped = [foe for foe in (enemy, *hit) if foe.hp > 0 and interrupt(foe, "skill" if shoe or state.boons and state.boons.skilled(move) else move)]
     # Halves that a Shieldbearer caught. They hurt him, but they do not stop his plan.
     bearer, caught = strike.caught or (None, 0)
     caught = min(bearer.hp, caught) if bearer else 0
@@ -943,14 +1056,18 @@ def battle_attack(move="attack"):
         bearer.hp -= caught
         splash = [(foe, damage) for foe, damage in splash if foe is not bearer] + ([(bearer, caught + sum(damage for foe, damage in splash if foe is bearer))] if bearer is not enemy else [])
     if stopped and state.gift == "sorry":
-        strike.healing += player.total_hp * SORRY / 100
+        sorrier = state.edge is not None and state.edge.key == "sorrier"
+        strike.healing += player.total_hp * SORRY / 100 * (1.6 if sorrier else 1)
+        state.ultimate = min(state.full, state.ultimate + sorrier)
+    if state.edge is not None and state.edge.key == "after":
+        for foe in stopped:
+            foe.tripped = True
     cow = state.boons.stopped(player, state, enemy) if stopped and state.boons and enemy in stopped else 0
     healing = round(strike.damage * max(0, getattr(player, "life_steal", 0)) / 100) + round(strike.healing)
     if move == "attack" and "Mending" in getattr(player, "combat_traits", ()):
         healing += max(1, round(player.total_hp * .02))
     healing = round(healing * healing_factor(enemy, player) * getattr(player, "healing_received_multiplier", 1))
-    healing = min(player.total_hp-player.hp, healing)
-    player.hp += healing
+    healing = _restore(player, healing)
     d.latest_action = f"{state.hero.moves[move].name} dealt {actual_damage} damage." + (" Critical hit!" if strike.critical else "")
     if caught:
         d.latest_action += f" {title(bearer)} caught {caught}."
@@ -967,7 +1084,7 @@ def battle_attack(move="attack"):
     if stopped:
         _cue("duel_interrupt")
     animate(move, "impact", amount=actual_damage, critical=strike.critical, blows=len(strike.hits), splash=splash)
-    if state.ultimate == CHARGE and not charged and enemy.hp > 0:
+    if state.ultimate >= state.full and not charged and enemy.hp > 0:
         _cue("duel_ready")
     if cow and enemy.hp > 0:
         cow = min(enemy.hp, cow)
@@ -980,6 +1097,9 @@ def battle_attack(move="attack"):
         enemy.hp -= bite
         _record_battle_action("player", helped.note)
         animate(helped.kind, "impact", amount=bite)
+    for foe in fight.alive:
+        mirror(foe, move)
+    _ring_out(fight, bool(actual_damage))
     game.goto = after_attack
 
 
@@ -1010,6 +1130,18 @@ def battle_loop():
     fight = fight_of(enemy)
     fight.actor = next_turn(player, fight.alive, getattr(player, "duel_state", None))
     hero = fight.actor is None
+    if fight.ground is not None:
+        boons = getattr(player, "boons", None)
+        if fight.ground.step(fight.actor, hero and bool(boons) and boons.unstoppable and player.hp < player.total_hp * .5):
+            if hero:
+                player.duel_turn += 1
+                _record_battle_action("player", "The spores make you sleepy. You nod off for a turn.")
+                animate("nap", "impact")
+            else:
+                _record_battle_action("enemy", "Falls asleep in the spores.", fight.actor)
+                animate("staggered", "impact", foe=fight.actor)
+            game.goto = battle_loop
+            return
     if fight.beat is not None:
         if fight.beat.step(fight.alive):
             _cue("steppe_beat")
@@ -1020,6 +1152,10 @@ def battle_loop():
         player.duel_turn += 1
         player.potion_slow = max(0, player.potion_slow-1)
         journey_of(getattr(game, "expedition", None)).turn(player)
+        burned = smoulder(player)
+        if burned:
+            _record_battle_action("enemy", f"The {'spores' if getattr(player, 'spores', False) else 'embers'} dealt {burned} damage.")
+            _cue("duel_burn", vary=.05)
     game.goto = player_turn if hero else enemy_attack
 
 
@@ -1028,6 +1164,7 @@ def prepare_combat_state(carry=False):
     journey = journey_of(getattr(game, "expedition", None))
     player.boons = journey.sight()
     player.gift = journey.gift(gift_of(item))
+    player.awake = str(getattr(item, "awake", "") or "")
     player.duel_state = DuelState(player, getattr(player, "duel_state", None) if carry else None)
     previous_max, previous_hp = player.total_hp, player.hp
     refresh_player_core_stats()
@@ -1036,11 +1173,18 @@ def prepare_combat_state(carry=False):
     player.combat_traits = equipped_traits(item, armor, head)
     player.duel_turn = player.potion_slow = 0
     player.next_free_drink = 1
-    player.av = 0
+    player.av = player.embers = 0
+    player.spores = False
+    if "Early Night" in player.combat_traits:
+        player.av = 100
+    if "Bright Idea" in player.combat_traits:
+        player.duel_state.ultimate = max(2, player.duel_state.ultimate)
     if "Royal Decree" in player.combat_traits:
         fight_of(enemy).foes[0].intent = "staggered"
     journey.begin(player, fight_of(enemy))
     player.duel_state.pitch_tent(player)
+    if player.duel_state.edge is not None:
+        player.duel_state.edge.begin(player, player.duel_state)
     if "Cannot Hear You" in player.combat_traits:
         for foe in fight_of(enemy).foes:
             if getattr(foe, "condition", "") == "Crosswind":

@@ -41,8 +41,11 @@ STATIONS = ("Goblin Woods", "Barrow Field", "Troll Caves", "Orc Steppe", "Black 
 CAVE_BOSSES = ("Mossy", "Goblin King", "Orc Warchief", "Dragon", "Dark Knight", "Necromancer", "Ancient Dragon")
 CAVE_EVENTS = ("potions", "lost", "bridge", "mirror", "terms", "dragon", "queue", "hugs", "employee", "box", "picnic", "choir",
                "vending", "snails", "dentist", "bell", "ghost", "cat", "audit", "lift")
+FUSED = ("wax", "questionable", "many", "hedge", "bribery", "talk", "third", "peel", "torch", "theft", "skin", "passive", "happy", "print", "unpaid", "dentist")
 VOWS = ("guard", "ult", "crit", "again", "half", "first", "heavy", "poison")
 ODDITIES = ("Somebody's Left Shoe", "Ladder, Barely Used", "Someone Else's Coat", "Welcome Mat", "Cooking Pot, Still Warm", "Traffic Cone")
+FISH = ("minnow", "roach", "perch", "carp", "tench", "bream", "eel", "pike", "catfish", "gold", "moon", "gregory")
+RELICS = ("whisper", "hinge", "chisel", "lantern", "robe", "pointer")
 KINDS = ("warrior", "ranger", "mage", "paladin")
 
 
@@ -96,11 +99,26 @@ ACHIEVEMENTS = (
     Achievement("cave_bosses", "♛", "They Take Turns", "Defeat all seven bosses of the Troll Caves", 7, _kinds("boss:", CAVE_BOSSES), gold=8000, dust=250),
     Achievement("cave_events", "?", "Seen It All", "Live through all 20 Occurrences", 20, _kinds("event:", CAVE_EVENTS), gold=5000, dust=150),
     Achievement("cave_deals", "☾", "Fine Print", "Bring a trip home with three corrupted deals", 3, _feat("cave_deals"), gold=4000, dust=150),
+    Achievement("cave_third", "★", "Third Time Lucky", "Raise a buff to level III", 1, _feat("cave_third"), gold=1500, potions=1),
+    Achievement("cave_fused", "✹", "Do Not Try This at Home", "Fuse two buffs", 1, _kinds("fused:", FUSED), gold=3000, dust=80),
+    Achievement("cave_all_fused", "✹", "Mad Science", "Make all 16 fusions", 16, _kinds("fused:", FUSED), gold=20000, dust=500),
+    Achievement("cave_step_5", "▲", "Halfway Down", "Win a trip on difficulty step 5", 5, _feat("cave_step_won"), gold=8000, dust=250),
+    Achievement("cave_step_10", "▲", "Nothing Left to Prove", "Win a trip on difficulty step 10", 10, _feat("cave_step_won"), gold=30000, dust=800),
+    Achievement("awakened", "✦", "Good Morning", "Awaken a weapon", 1, _feat("awakened"), gold=10000, dust=300),
     Achievement("steppe_flag", "⚑", "Rudest Thing Ever", "Plant your flag in the orc camp", 1, _feat("steppe_flags"), gold=2500, potions=2),
     Achievement("steppe_ten", "♛", "End of Tuesday", "Hold the orc camp for all ten waves", 1, _feat("steppe_won"), gold=10000, dust=250),
     Achievement("steppe_beat", "♪", "Perfect Timing", "Win a wave with a hit on the drum beat", 1, _feat("beat_wins"), gold=2500, dust=100),
     Achievement("keep_win", "⚔", "Polite Applause", "Win a duel at the Black Keep", 1, _feat("keep_wins"), gold=3000, potions=2),
     Achievement("keep_vows", "✦", "All Eight Candles", "Keep every vow of the Black Keep", 8, _kinds("vow:", VOWS), gold=10000, dust=300),
+    Achievement("dragon_1", "▲", "Sorry to Wake You", "Beat the dragon of Dragon Peak", 1, _feat("dragon_wins"), gold=6000, potions=3),
+    Achievement("peak_quiet", "☾", "Mouse on a Mountain", "Beat the dragon with a noise below 20", 1, _feat("quiet_peaks"), gold=8000, dust=250),
+    Achievement("ruins_perfect", "★", "Look Twice, Turn Once", "Solve 30 old machines with three stars", 30, _feat("perfect_rooms"), gold=10000, dust=300),
+    Achievement("ruins_relics", "◇", "The Whole Shelf", "Take all six relics of the Elder Ruins", 6, _kinds("relic:", RELICS), gold=8000, dust=250),
+    Achievement("story_end", "♥", "Sit Down", "Bring the bench home", 14, _feat("story"), gold=5000, potions=3),
+    Achievement("jobs_1", "▤", "Helpful Stranger", "Finish a job from the notice board", 1, _feat("board_done"), gold=500),
+    Achievement("jobs_30", "▤", "Pillar of the Village", "Finish 30 jobs from the notice board", 30, _feat("board_done"), gold=9000, dust=250),
+    Achievement("fish_1", "≈", "Something Fishy", "Catch a fish in the pond", 1, _feat("fish_caught"), gold=300),
+    Achievement("fish_all", "≈", "Full House", "Catch every kind of fish", len(FISH), _kinds("fish:", FISH), gold=9000, dust=250),
     Achievement("shards_10", "◇", "Valued Customer", "Buy 10 fragments from Fragment™ Corp.", 10, _feat("fragments_bought"), dust=80),
     Achievement("gold_10k", "◉", "Heavy Pockets", "Hold 10,000 gold at once", 10_000, _stat("money"), dust=40),
     Achievement("gold_100k", "◉", "Buy the Bench", "Hold 100,000 gold at once", 100_000, _stat("money"), dust=200),

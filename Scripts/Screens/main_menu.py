@@ -9,6 +9,12 @@ from Scripts.Screens import village_scene as scene
 from Scripts.Screens.canvas import Canvas, Stage, play_frames
 
 
+SITTING = "Just a bench. Any key stands up."
+
+
+CUES = {"2": .94, "n": .91, "s": .97, "1": 1.0, "3": 1.06, "f": 1.1, "b": .88}
+
+
 def daily_tip():
     with open("Scripts/tips.txt", encoding="utf-8") as stream:
         return random.choice([line.strip() for line in stream if line.strip()] or [""])
@@ -63,7 +69,10 @@ def _open_village(stage, curtain, picture):
 def mainmenu():
     from Scripts.functions import animation_rate, animations_enabled, cls, game, player, setting, sound
     from Scripts.player_colors import color_stops
-    from Scripts.story import next_place
+    from Scripts.board import waiting as jobs_waiting
+    from Scripts.story import next_place, over
+    from Scripts.Screens.notice_board import notice_board
+    from Scripts.Screens.pond import pond
     from Scripts.Screens.battle_screen import battle
     from Scripts.Screens.console_screen import internal_modify_beta
     from Scripts.Screens.house import house
@@ -97,7 +106,8 @@ def mainmenu():
 
     animated = animations_enabled()
     period, tip = profile_menu_theme(), daily_tip()
-    mark = next_place(player) == "Newfair"
+    mark, bench, sitting = next_place(player) == "Newfair", over(player), False
+    jobs = jobs_waiting(player) > 0
     title, stops = title_canvas(period), color_stops(player)
     stage, began = Stage(), time.monotonic()
     chosen, hero, left, walked = None, scene.START, False, began
@@ -108,15 +118,17 @@ def mainmenu():
         """Move the hero a little and draw the village."""
         nonlocal hero, left, walked, moving
         now = time.monotonic()
-        goal = scene.PLACES[chosen][4] if chosen else scene.START
+        goal = scene.places(bench)[chosen][4] if chosen else scene.START
         before, moving = hero, False
         hero = scene.walk(hero, goal, 34 * min(.2, now - walked)) if animated else goal
         walked = now
         moving = hero != before or now - began < .6
         if abs(hero[0] - before[0]) > .05:
             left = hero[0] < before[0]
+        if sitting:
+            hero, moving, left = scene.SEAT, False, False
         return scene.village_canvas(
-            now - began if animated else 2.0, period, mark=mark, chosen=chosen, hero=hero, walking=hero != before, left=left, stops=stops, title=title, tip=tip,
+            now - began if animated else 2.0, period, mark=mark, jobs=jobs, bench=bench, sitting=sitting, labels=not sitting, notice=SITTING if sitting else "", chosen=None if sitting else chosen, hero=hero, walking=hero != before, left=left, stops=stops, title=title, tip=tip,
             lively=getattr(setting, "menu_background_decoration", True),
             light=(now - began) * animation_rate() / .3 + .15 if soft else 1.0)
 
@@ -126,7 +138,7 @@ def mainmenu():
             chosen = name
             stage.hurry()
             if name is not None:
-                sound(f"scene_hop {({'2': .94, '1': 1.0, '3': 1.06, 'b': .88}[name]):.3f}", channel="sfx")
+                sound(f"scene_hop {CUES[name]:.3f}", channel="sfx")
 
     cls()
     if opening:
@@ -141,18 +153,25 @@ def mainmenu():
         if isinstance(pressed, dict):
             if pressed.get("event") not in ("move", "down"):
                 continue
-            target = scene.village_target(pressed)
-            if target is not None or pressed.get("event") == "down":
-                choose(target)
-            if pressed.get("event") != "down" or pressed.get("button") != "left" or target is None:
+            target = scene.village_target(pressed, bench)
+            if sitting and pressed.get("event") != "down":
                 continue
-            pressed = target
+            if not sitting and (target is not None or pressed.get("event") == "down"):
+                choose(target)
+            if pressed.get("event") != "down" or pressed.get("button") != "left" or target is None and not sitting:
+                continue
+            pressed = target or "s"
         if not isinstance(pressed, str) or pressed == "TIMEOUT":
             continue
         pressed = pressed.lower()
+        if sitting:
+            # Any key stands up again, and does nothing else.
+            sitting, hero, walked = False, scene.BENCH[4], time.monotonic()
+            stage.hurry()
+            continue
         if pressed in ("left", "right"):
-            order = scene.ORDER
-            place = order.index(chosen) if chosen in order else 1 if chosen is None else None
+            order = scene.order(bench)
+            place = order.index(chosen) if chosen in order else order.index("1") if chosen is None else None
             step = -1 if pressed == "left" else 1
             choose("1" if place is None else order[max(0, min(len(order) - 1, place + step))])
             continue
@@ -161,6 +180,12 @@ def mainmenu():
             continue
         if pressed in ("enter", "return", "space", " ") and chosen:
             pressed = chosen
+        if pressed == "s" and bench:
+            choose("s")
+            sitting = True
+            sound("scene_bench", channel="sfx")
+            stage.hurry()
+            continue
         if pressed == "ctrl/o":
             from Scripts.Tools.debug import sound_effects_tester
 
@@ -179,6 +204,13 @@ def mainmenu():
             return
         if pressed == "3":
             game.goto = travel_map
+            return
+        if pressed == "n":
+            sound("scene_page", channel="sfx")
+            game.goto = notice_board
+            return
+        if pressed == "f":
+            game.goto = pond
             return
         if pressed == "4":
             game.goto = level_tester

@@ -6,7 +6,14 @@ from Scripts.Screens.canvas import GOLD, INK, WIDTH, Canvas, ease_in, ease_out, 
 
 HOLD, SLIDE, GAP = 3.6, .3, .35
 WHITE, DARK, LIGHT = (255, 255, 255), (30, 25, 36), (62, 48, 50)
-_shown = None
+_shown, _later = None, 0.0
+
+
+def wait(seconds):
+    """Keep new popups back for a while, so they do not cover something special."""
+    global _later
+
+    _later = time.monotonic() + seconds
 
 
 def active():
@@ -38,6 +45,8 @@ def over(canvas):
     from Scripts import functions as game
 
     now = time.monotonic()
+    if _shown is None and now < _later:
+        return canvas
     if _shown is None:
         # Several at once share one popup, so nothing blocks the view for long.
         batch = [popups.popleft() for _ in range(len(popups))]
@@ -52,7 +61,11 @@ def over(canvas):
     if since > SLIDE + HOLD + SLIDE:
         _shown = None
         return canvas
-    animated = game.animations_enabled()
+    return popup_canvas(canvas, batch, since, game.animations_enabled())
+
+
+def popup_canvas(canvas, batch, since, animated=True):
+    """Draw a batch without consuming queued achievements or starting a sound."""
     place = 1.0 if not animated else ease_out(span(since, 0, SLIDE)) - ease_in(span(since, SLIDE + HOLD, SLIDE * 2 + HOLD))
     icon, name, text = _words(batch)
     size = max(text_width(name) + text_width(icon) + 1, text_width(text), 24) + 8

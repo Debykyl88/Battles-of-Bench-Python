@@ -68,11 +68,12 @@ def _facts(index, here="Newfair"):
     if railway.is_open(game_api.player, place.name):
         return OPEN_FACTS[place.name]
     style = next(row[5] for row in ROSTER if row[0] == place.foe)
-    return (place.foe, style, f"Station ◈ {game_api.format_number(railway.LINES[place.name].price)}")
+    return (place.foe, style, f"Station ◈ {game_api.format_number(railway.price(game_api.player, place.name))}")
 
 
 OPEN_FACTS = {"Goblin Woods": ("Goblin stalls", "New goods every day"), "Barrow Field": ("The barrow market", "Trade old for new"), "Troll Caves": ("New rooms on every trip", "Bosses carry gems"),
-              "Orc Steppe": ("Ten waves, one camp", "Orcs pay in drumsticks"), "Black Keep": ("A duel at equal strength", "Vows raise the reward")}
+              "Orc Steppe": ("Ten waves, one camp", "Orcs pay in drumsticks"), "Black Keep": ("A duel at equal strength", "Vows raise the reward"),
+              "Dragon Peak": ("A very quiet climb", "Everything makes noise"), "Elder Ruins": ("Six old machines", "Think first, then turn")}
 
 
 def _entry(index, here="Newfair"):
@@ -243,17 +244,19 @@ def _arrival(name):
     from Scripts.Screens.keep import black_keep
     from Scripts.Screens.main_menu import mainmenu
     from Scripts.Screens.markets import barrow_field, goblin_woods
+    from Scripts.Screens.peak import dragon_peak
+    from Scripts.Screens.ruins import elder_ruins
     from Scripts.Screens.steppe import orc_steppe
 
-    return {"Newfair": mainmenu, "Orc Steppe": orc_steppe, "Black Keep": black_keep, "Troll Caves": caves, "Goblin Woods": goblin_woods, "Barrow Field": barrow_field}.get(name, evergreen_city)
+    return {"Dragon Peak": dragon_peak, "Elder Ruins": elder_ruins, "Newfair": mainmenu, "Orc Steppe": orc_steppe, "Black Keep": black_keep, "Troll Caves": caves, "Goblin Woods": goblin_woods, "Barrow Field": barrow_field}.get(name, evergreen_city)
 
 
 def _plan_station(view):
     """Offer the building permit. A signed one pays for the station and lays the track."""
     player, name = game_api.player, lookout.PLACES[view.chosen].name
-    line, reason = railway.LINES[name], railway.refusal(game_api.player, name)
+    line, reason, friendly = railway.LINES[name], railway.refusal(player, name), railway.is_friendly(player, name)
     # What the permit says stays the same while it is stamped and slides away.
-    words = dict(price=line.price, gold=player.money, refused=reason, number=len(railway.opened(player)) + 1, money=game_api.format_number)
+    words = dict(price=railway.price(player, name), usual=line.price if friendly else 0, reason=line.thanks if friendly else line.tip, gold=player.money, refused=reason, number=len(railway.opened(player)) + 1, money=game_api.format_number)
 
     def permit(chosen, clock, age, **look):
         return lookout.permit_canvas(chosen, clock, age, **words, **{**look, "stations": before, "entry": "permit", "facts": facts})

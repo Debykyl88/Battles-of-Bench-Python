@@ -55,11 +55,11 @@ def _join(rooms, cell, name, other):
     rooms[cell].doors[name], rooms[other].doors[BACK[name]] = other, cell
 
 
-def _tunnels(rng):
+def _tunnels(rng, fewest=9, most=12):
     """Connected rooms with some loops, or None when the shape is no good."""
     start = rng.randrange(SIZE), SIZE - 1
     rooms = {start: Room("start")}
-    for _ in range(rng.randint(9, 12) - 1):
+    for _ in range(rng.randint(fewest, most) - 1):
         options = [(cell, name, other) for cell in rooms for name, other in _neighbors(cell) if other not in rooms and len(rooms[cell].doors) < 3]
         if not options:
             return None
@@ -81,17 +81,23 @@ def _tunnels(rng):
     return (floor, ends[1]) if floor.steps(start)[floor.way_down] > 2 else None
 
 
-def build(seed, depth, boss, edition=2):
-    """The floor of a trip at a depth. boss says who waits at the way down."""
+def build(seed, depth, boss, edition=3, elites=0):
+    """The floor of a trip at a depth. boss says who waits at the way down.
+
+    Every floor of edition 3 has a Forge. elites asks for that many more Elites.
+    """
     rng = random.Random(f"floor|{seed}|{depth}")
     made = None
     while made is None:
-        made = _tunnels(rng)
+        made = _tunnels(rng) if edition < 3 else _tunnels(rng, 10 + elites, 13)
     floor, hidden = made
     floor.rooms[floor.way_down].kind = "boss" if boss else "elite"
     floor.rooms[hidden].kind = "reward"
     rest = [cell for cell in sorted(floor.rooms) if not floor.rooms[cell].kind]
     kinds, extras = list(ALWAYS), [list(extra) for extra in (EXTRAS if edition < 2 else (*EXTRAS, NEWER))]
+    if edition > 2:
+        kinds += ["forge"] + ["elite"] * elites
+        extras = [extra for extra in extras if extra[0] != "forge"]
     while len(kinds) < len(rest):
         pick = rng.choices(extras, [weight for _, weight, _ in extras])[0]
         kinds.append(pick[0])

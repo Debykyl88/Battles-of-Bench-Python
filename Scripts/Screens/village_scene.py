@@ -22,9 +22,14 @@ PLACES = {
     "2": (12, 18, "[2] → Blacksmith", (168, 211, 232), (34, 51)),
     "1": (9, 55, "[1] → Your House", (255, 218, 146), (62, 48)),
     "3": (11, 108, "[3] → Viewpoint", (214, 181, 236), (99, 51)),
+    "n": (28, 30, "[N] → Notices", (244, 226, 180), (50, 62)),
+    "f": (22, 113, "[F] → Pond", (150, 216, 236), (105, 52)),
     "b": (33, 58, "[B] → Battle", (255, 155, 153), (62, 63)),
 }
-ORDER = ("2", "1", "3")
+ORDER = ("2", "n", "1", "3", "f")
+# Since the end of the story. Nothing happens there, which is the point.
+BENCH = (29, 59, "[S] → The Bench", (214, 176, 128), (52, 54))
+SEAT = (52, 51)
 START, LANE = (62, 55), 51
 
 
@@ -42,6 +47,14 @@ class _At:
 
     def line(self, x1, y1, x2, y2, *rest, **more):
         self.pixels.line(x1 + self.dx, y1 + self.dy, x2 + self.dx, y2 + self.dy, *rest, **more)
+
+
+def places(bench=False):
+    return {**PLACES, "s": BENCH} if bench else PLACES
+
+
+def order(bench=False):
+    return ("2", "n", "s", "1", "3", "f") if bench else ORDER
 
 
 # ---------------------------------------------------------------- small hero
@@ -99,18 +112,14 @@ def _ground(period):
         pixels.rect(x, y - 2, 2, 5, (112, 80, 58))
         pixels.disc(x + .5, y - 5, size, (74, 130, 72))
         pixels.disc(x - .5, y - 6.5, size * .62, (104, 160, 86))
-    # A well and some flower beds on the green.
-    pixels.rect(114, 51, 8, 3, (168, 164, 170))
-    pixels.rect(114, 51, 8, 1, (198, 194, 198))
-    pixels.rect(114, 46, 1, 5, (124, 88, 62))
-    pixels.rect(121, 46, 1, 5, (124, 88, 62))
-    for step in range(3):
-        pixels.rect(115 - step * .7 - .5, 43 + step, round(7 + step * 1.4), 1, (176, 92, 74))
+    # A pond and some flower beds on the green.
+    _pond(pixels)
     for x, y, color in ((52, 49, (238, 150, 178)), (54, 50, (250, 214, 120)), (74, 49, (206, 170, 240)), (76, 50, (238, 150, 178)), (72, 51, (250, 240, 226)),
-                        (28, 52, (250, 214, 120)), (31, 53, (238, 150, 178)), (95, 53, (206, 170, 240)), (12, 53, (250, 240, 226)), (117, 53, (250, 214, 120))):
+                        (28, 52, (250, 214, 120)), (31, 53, (238, 150, 178)), (95, 53, (206, 170, 240)), (12, 53, (250, 240, 226))):
         pixels.dot(x, y, color)
         pixels.dot(x, y + 1, (84, 138, 70))
     _town_wall(pixels, rng)
+    _board(pixels)
     if light != (1, 1, 1):
         for row in pixels.rows:
             for x, color in enumerate(row):
@@ -228,6 +237,40 @@ def _tower(pixels):
     pixels.dot(88, 46, (250, 214, 120))
 
 
+def _pond(pixels):
+    for y in range(47, 54):
+        half = 9 * math.sqrt(max(0, 1 - ((y - 50) / 3.6) ** 2))
+        for x in range(round(117 - half), round(117 + half) + 1):
+            pixels.dot(x, y, (200, 178, 130) if abs(x - 117) > half - 1 else mix((132, 200, 220), (70, 142, 186), (y - 47) / 6))
+    pixels.rect(110, 49, 7, 1, (176, 124, 80))
+    pixels.rect(110, 50, 7, 1, (120, 82, 58))
+    pixels.rect(115, 51, 1, 2, (96, 66, 50))
+    for x, tall in ((123, 6), (125, 5)):
+        pixels.rect(x, 52 - tall, 1, tall, (74, 124, 74))
+        pixels.rect(x, 51 - tall, 1, 2, (134, 88, 60))
+
+
+def _board(pixels):
+    """Three notices on the left gate pillar."""
+    pixels.rect(38, 57, 13, 10, (112, 76, 54))
+    pixels.rect(39, 58, 11, 8, (168, 122, 80))
+    for x, y, tone in ((40, 59, (250, 242, 222)), (44, 60, (236, 226, 196)), (47, 59, (250, 236, 206))):
+        pixels.rect(x, y, 3 if x < 47 else 2, 5, tone)
+        pixels.dot(x + 1, y, (208, 82, 72))
+        pixels.rect(x, y + 2, 2, 1, (150, 132, 120))
+
+
+def _bench(pixels, light=(1, 1, 1)):
+    tone = lambda color: tuple(round(value * amount) for value, amount in zip(color, light))
+    wood, bright, dark = tone((168, 116, 72)), tone((206, 154, 100)), tone((108, 72, 50))
+    for x in (50, 60):
+        pixels.rect(x, 45, 1, 9, dark)
+    pixels.rect(49, 45, 13, 1, bright)
+    pixels.rect(49, 47, 13, 1, wood)
+    pixels.rect(49, 50, 13, 1, bright)
+    pixels.rect(49, 51, 13, 1, wood)
+
+
 def _town_wall(pixels, rng):
     stone, mortar, cap = (150, 148, 160), (114, 112, 126), (182, 180, 190)
     for first, last in ((0, 41), (89, WIDTH - 1)):
@@ -257,7 +300,7 @@ def _town_wall(pixels, rng):
 LAMPS = ((54, 36), (75, 36), (65, 38), (101, 36))
 
 
-def village_canvas(clock, period, *, chosen=None, hero=START, walking=False, left=False, stops=((226, 230, 238),), title=None, tip="", notice="", lively=True, light=1.0, mark=False):
+def village_canvas(clock, period, *, chosen=None, hero=START, walking=False, left=False, stops=((226, 230, 238),), title=None, tip="", notice="", lively=True, light=1.0, mark=False, jobs=False, bench=False, sitting=False, labels=True):
     pixels = Pixels(WIDTH, HEIGHT * 2, source=_ground(period))
     ground = _ground(period).rows
     amount = LIGHT[period]
@@ -306,13 +349,18 @@ def village_canvas(clock, period, *, chosen=None, hero=START, walking=False, lef
             y = 45 + index * 5 % 11 + math.sin(clock * .9 + index) * 2
             pulse = clamp(math.sin(clock * 1.6 + index * 1.7))
             pixels.dot(x, y, (214, 255, 150), pulse)
-    if chosen in PLACES:
+    if bench:
+        _bench(pixels, tuple(max(part, .5) for part in amount))
+    if chosen in places(bench):
         _spotlight(pixels, chosen, clock)
     if mark:
         # The smith has something to say.
         draw_mark(pixels, 13, 20, clock)
+    if jobs:
+        draw_mark(pixels, 34, 57, clock)
     near = tuple(max(part, .62) for part in amount)
-    pixels.rect(round(hero[0]) + 1, round(hero[1]) + 1, 5, 1, (30, 40, 40), .3)
+    if not sitting:
+        pixels.rect(round(hero[0]) + 1, round(hero[1]) + 1, 5, 1, (30, 40, 40), .3)
     # On the lane the hero walks behind the gate pillars.
     hidden = [(x, y, pixels.rows[y][x]) for left_side in (39, 81) for x in range(left_side, left_side + 11) for y in range(WALL - 8, WALL)] if hero[1] < 53 else ()
     small_hero(pixels, *hero, stops, walking=walking, left=left, clock=clock, light=near)
@@ -324,7 +372,7 @@ def village_canvas(clock, period, *, chosen=None, hero=START, walking=False, lef
         lay_title(canvas, title, pixels)
     if tip:
         caption(canvas, 7, [(tip, INK)])
-    for name, (row, col, label, ink, _) in PLACES.items():
+    for name, (row, col, label, ink, _) in (places(bench) if labels else {}).items():
         bright = name == chosen
         pulse = .5 + .5 * math.sin(clock * 3) if name == "b" else 0
         caption(canvas, row, [(label, WHITE if bright else mix(ink, WHITE, .35 * pulse), True)], col, col + len(label) - 1)
@@ -378,7 +426,7 @@ def _sky(period):
 
 def _spotlight(pixels, name, clock):
     """The chosen building catches a little more light."""
-    zones = {"1": (46, 15, 84, 46), "2": (3, 19, 44, 51), "3": (93, 13, 110, 48), "b": (49, 60, 81, 71)}
+    zones = {"1": (46, 15, 84, 46), "2": (3, 19, 44, 51), "3": (93, 13, 110, 48), "b": (49, 60, 81, 71), "s": (48, 44, 62, 54), "n": (38, 57, 51, 67), "f": (107, 44, 126, 54)}
     left, top, right, bottom = zones[name]
     sky = _sky_any(pixels, name)
     strength = .13 + .05 * math.sin(clock * 3)
@@ -394,11 +442,11 @@ def _sky_any(pixels, name):
     return lambda x, y: (x, y) not in _outline(name)
 
 
-@lru_cache(maxsize=4)
+@lru_cache(maxsize=7)
 def _outline(name):
     """The pixels that belong to one building."""
     plain = Pixels(WIDTH, HEIGHT * 2)
-    {"1": _house, "2": _smith, "3": _tower}[name](plain)
+    {"1": _house, "2": _smith, "3": _tower, "s": _bench, "n": _board, "f": _pond}[name](plain)
     return frozenset((x, y) for y, row in enumerate(plain.rows) for x, color in enumerate(row) if color is not None)
 
 
@@ -425,13 +473,13 @@ def walk(hero, goal, reach):
     return x + (aim_x - x) * reach / far, y + (aim_y - y) * reach / far
 
 
-def village_target(event):
+def village_target(event, bench=False):
     """The place under a zero-based mouse position."""
     x, y = event.get("x", -1), event.get("y", -1)
-    for name, (row, col, label, *_) in PLACES.items():
+    for name, (row, col, label, *_) in places(bench).items():
         if y == row - 1 and col - 2 <= x <= col + len(label):
             return name
-    for name in ORDER:
+    for name in (*(("s",) if bench else ()), *ORDER):
         if (x, y * 2) in _outline(name) or (x, y * 2 + 1) in _outline(name):
             return name
     return "b" if 49 <= x <= 81 and y >= 30 else None

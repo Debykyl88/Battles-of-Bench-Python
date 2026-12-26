@@ -38,7 +38,19 @@ ORC_TRAITS = {
     "Good Tent": "Start every fight with a shield of 8% health.",
     "Cannot Hear You": "Bad weather in battle no longer bothers you.",
 }
-TRAIT_DESCRIPTIONS = {**DROP_TRAITS, **ODD_TRAITS, **TROPHY_TRAITS, **ORC_TRAITS}
+# Effects of the things that lie around in the dragon's nest.
+NEST_TRAITS = {
+    "First Bite": "Deal 12% more damage to foes above 80% health.",
+    "Hot Potato": "Guarding a heavy hit gives one more ultimate charge.",
+    "Early Night": "You always have the first move.",
+}
+# Effects of the things the Elder has kept for a visitor who thinks.
+RUIN_TRAITS = {
+    "Point Made": "Your ultimate deals 15% more damage.",
+    "Well Rested": "Potions never slow you down.",
+    "Bright Idea": "Start every fight with two ultimate charges.",
+}
+TRAIT_DESCRIPTIONS = {**DROP_TRAITS, **ODD_TRAITS, **TROPHY_TRAITS, **ORC_TRAITS, **NEST_TRAITS, **RUIN_TRAITS}
 # name, HP factor, ATK factor, defense bonus, speed, personality, intention cycle
 ROSTER = (
     ("Goblin", .80, .85, 0, 110, "Duelist", ("strike", "counter", "heavy")),
@@ -64,6 +76,25 @@ CAMP = (
     ("Brewer", .7, .65, 0, 90, "Brewer", ("strike", "brew", "strike")),
     ("Drum Major", 1.3, 1.0, 3, 95, "Bandleader", ("strike", "heavy", "strike", "guard")),
 )
+# Foes that only live on Dragon Peak. The last three are one dragon.
+PEAK = (
+    ("Ember Lizard", .85, .8, 0, 110, "Hot tongue", ("ember", "strike", "ember")),
+    ("Mountain Goat", 1.0, .9, 4, 95, "Stubborn", ("strike", "counter", "heavy")),
+    ("Dragon Head", 1.0, 1.0, 4, 88, "Bad breath", ("strike", "heavy", "strike")),
+    ("Dragon Wings", .62, .5, 0, 100, "Draughty", ("gust",)),
+    ("Dragon Tail", .62, .55, 6, 62, "Clumsy", ("heavy",)),
+)
+# Foes that only live in one region of the Troll Caves.
+DEEP = (
+    ("Puffball", .7, .75, 0, 88, "Bursting", ("strike", "guard", "strike")),
+    ("Mushroom Knight", 1.15, .85, 6, 82, "Growing", ("strike", "guard", "strike", "heavy")),
+    ("Pike in Armour", .95, 1.0, 10, 98, "Lunging", ("strike", "strike", "guard", "heavy")),
+    ("Bubble Witch", .75, .8, 0, 100, "Bubbly", ("strike", "bubble", "strike")),
+    ("Mirror Troll", 1.05, 1.0, 5, 86, "Copycat", ("mirror",)),
+    ("Glass Bat", .38, 1.45, 0, 128, "Fragile", ("strike", "strike", "heavy")),
+)
+# What waits behind some doors of the Elder Ruins.
+GUARDIAN = ("Stone Guardian", 1.25, 1.05, 14, 72, "Doorstop", ("strike", "guard", "heavy"))
 # What the caves make of a boss: its health and attack compared to an ordinary fight.
 BOSS_STRENGTH = {
     "Mossy": (1.3, 1.1), "Goblin King": (1.3, 1.1), "Orc Warchief": (1.25, 1.05), "Dragon": (1.15, 1.0),
@@ -99,6 +130,18 @@ PERSONALITIES = {
     "Shieldbearer": "Catches half of every blow meant for the others.",
     "Brewer": "Brews something for the others. A skill or ultimate stops it.",
     "Bandleader": "He conducts with a tree trunk.",
+    "Hot tongue": "Its embers keep burning for three turns.",
+    "Stubborn": "Its counter punishes repeated moves. It also shouts.",
+    "Bad breath": "Bites, and breathes fire. Safe behind wings and tail.",
+    "Draughty": "Every gust pushes you back in the turn order.",
+    "Clumsy": "Slow, but every sweep is a heavy hit.",
+    "Doorstop": "Guards, then hits heavily. It has been a door for a while.",
+    "Bursting": "It bursts into poison when it falls. Hold your breath.",
+    "Growing": "Every turn, it grows and hits a little harder.",
+    "Lunging": "Its first move is always a heavy hit.",
+    "Bubbly": "Her bubbles halve the damage the others take. A skill or ultimate stops her.",
+    "Copycat": "It answers your last move with the same one.",
+    "Fragile": "Made of glass: very weak, very quick, very sharp.",
     "Rattler": "Weak bones, but a heavy third blow.",
 }
 CONDITIONS = {
@@ -131,11 +174,18 @@ PLANS = {
     "counter": Plan("↺", "Counter", "Hits 50% harder if your last two moves are the same."),
     "mend": Plan("✚", "Mend", "Restores 12% health. A skill or ultimate stops it.", 0, True),
     "brew": Plan("✚", "Brew", "Heals the others by 10%. A skill or ultimate stops it.", 0, True),
+    "bubble": Plan("○", "Bubbles", "Shields the others until their next move. A skill or ultimate stops it.", 0, True),
+    "mirror": Plan("◈", "Mirror", "It waits for your next move, and copies it."),
     "guard": Plan("◇", "Guard", "Takes half damage until its next move.", 0),
     "drain": Plan("♥", "Drain", "Heals itself for half of what it deals. Guard it."),
+    "gust": Plan("➟", "Gust", "Pushes you back in the turn order. Guard it to stand firm."),
+    "ember": Plan("▲", "Ember", "Burns you for three turns. Guard it to stay cool."),
+    "asleep": Plan("☾", "Asleep", "It snores. Its blanket catches most of every blow.", 0),
     "staggered": Plan("✶", "Staggered", "It loses its next move.", 0),
 }
 COUNTERED = 1.5
+GUST = 25  # percent of a turn that a gust pushes the hero back
+EMBER, EMBER_TURNS = 3, 3  # percent of full health an ember takes at the start of a turn, and for how long
 
 
 @dataclass(frozen=True)
@@ -198,7 +248,7 @@ def _foe(row, level, factory, difficulty, stage=0, condition="Clear skies", shar
 
 def boss_row(name):
     """The values of a foe that can wait at the bottom of the caves."""
-    return next(row for row in (*BOSSES, *CAMP, *ROSTER) if row[0] == name)
+    return next(row for row in (*BOSSES, *CAMP, *PEAK, *DEEP, GUARDIAN, *ROSTER) if row[0] == name)
 
 
 def scaled_enemy(index, level, factory, difficulty=1, stage=0, condition="Clear skies"):
@@ -223,6 +273,19 @@ def scaled_gang(index, level, factory, difficulty=1, stage=0, condition="Clear s
         for foe in fight.foes:
             foe.attack = round(foe.attack * DRILL, 2)
     return fight.foes[0]
+
+
+def scaled_locals(names, level, factory, difficulty=1, condition="Clear skies", name=""):
+    """One foe of a cave region, or two of them together. Returns the leader."""
+    from Scripts.Classes.fight import Fight
+    foes = [_foe(boss_row(kind), level, factory, difficulty, 0, condition, SHARES[len(names)] if len(names) > 1 else (1, 1, 1)) for kind in names]
+    for place, foe in enumerate(foes):
+        foe.av = -18 * place
+        if foe.personality == "Lunging":
+            # One lunge, and then the usual order from its start.
+            foe.intent, foe.intent_index = "heavy", -1
+    Fight(foes, name if len(foes) > 1 else "")
+    return foes[0]
 
 
 def plan_of(enemy):
@@ -252,13 +315,41 @@ def interrupt(enemy, move):
     return True
 
 
+def touch(player, enemy, guarded):
+    """What a landed hit does besides its damage. Returns a few words about it."""
+    if guarded:
+        return ""
+    intent = getattr(enemy, "intent", "")
+    if intent == "gust":
+        player.av = getattr(player, "av", 0) - GUST
+        return "You are blown back."
+    if intent == "ember":
+        player.embers = EMBER_TURNS
+        return "You are on fire, a little."
+    return ""
+
+
+def smoulder(player):
+    """Embers bite at the start of the hero's turn, but never take the last point. Returns the damage."""
+    if not getattr(player, "embers", 0):
+        return 0
+    player.embers -= 1
+    burned = min(max(0, player.hp - 1), max(1, round(player.total_hp * EMBER / 100)))
+    player.hp -= burned
+    return burned
+
+
 def finish_action(enemy):
     """Move on to the foe's next plan."""
     enemy.actions_taken = getattr(enemy, "actions_taken", 0) + 1
     enemy.shaken = getattr(enemy, "intent", "") == "staggered"
+    grow(enemy)
     cycle = getattr(enemy, "intent_cycle", ("strike",))
     enemy.intent_index = (getattr(enemy, "intent_index", 0) + 1) % len(cycle)
     enemy.intent = cycle[enemy.intent_index]
+    if getattr(enemy, "tripped", False):
+        # Somebody left a banana peel.
+        enemy.tripped, enemy.intent = False, "staggered"
 
 
 def mend(enemy, amount):
@@ -274,6 +365,27 @@ def brew(enemy):
     return [(foe, mend(foe, foe.max_hp * .1)) for foe in fight_of(enemy).others(enemy) or [enemy]]
 
 
+def bubble(enemy):
+    """Put everyone beside a Bubble Witch behind a guard, or herself when she is alone. Returns the foes."""
+    from Scripts.Classes.fight import fight_of
+    shielded = fight_of(enemy).others(enemy) or [enemy]
+    for foe in shielded:
+        foe.guarding = True
+    return shielded
+
+
+def mirror(enemy, move):
+    """A Mirror Troll plans what the hero just did."""
+    if getattr(enemy, "personality", "") == "Copycat" and enemy.intent != "staggered":
+        enemy.intent = {"skill": "drain", "ult": "heavy", "guard": "guard"}.get(move, "strike")
+
+
+def grow(enemy):
+    """A Mushroom Knight gets a little larger with every turn."""
+    if getattr(enemy, "personality", "") == "Growing" and enemy.actions_taken < 12:
+        enemy.attack = round(enemy.attack * 1.05, 2)
+
+
 def harden(cycle):
     """The same plans, but with every hit a heavy one."""
     return tuple("heavy" if PLANS[intent].hits else intent for intent in cycle)
@@ -281,7 +393,7 @@ def harden(cycle):
 
 def next_phase(enemy):
     """The phase a foe enters now, or None. Nothing is changed yet."""
-    if getattr(enemy, "phase", None) != 0 or not 0 < enemy.hp <= enemy.max_hp / 2:
+    if getattr(enemy, "phase", None) != 0 or not 0 < enemy.hp <= enemy.max_hp * getattr(enemy, "turning", .5):
         return None
     return PHASES[enemy.name]
 

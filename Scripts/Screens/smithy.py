@@ -13,6 +13,7 @@ STORIES = {
 
 
 def smithy():
+    from Scripts import story
     from Scripts.functions import bind, cls, d, format_number, game, player, sound
     from Scripts.player_colors import color_stops
     from Scripts.Screens.batch_upgrade import eligible_items, run_batch_upgrade
@@ -22,7 +23,12 @@ def smithy():
     from Scripts.Settings.key_labels import settings_key_label
 
     player.load()
-    tell("Newfair")
+    if tell("Newfair") and story.over(player):
+        from Scripts.Screens.ending import ending
+
+        ending()
+        game.goto = mainmenu
+        return
     categories = [spot.name for spot in scene.SPOTS if spot.name != "back"]
     ready = {category: len(list(eligible_items(category))) for category in categories}
     back = settings_key_label(bind.back)

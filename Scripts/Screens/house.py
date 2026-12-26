@@ -14,6 +14,7 @@ STORIES = {
     "experience": ("Trade your extra XP for gold.", "Turn your excess XP into coins.", "Revolutionary tech for extra money!"),
     "guide": ("See what every level brings.", "A hundred steps, one at a time.", "What is waiting further up?"),
     "asleep": ("Battles give XP. It turns into gold here once you reach level {top}.", "The press wakes up at level {top}. Win battles to get there."),
+    "aquarium": ("See who followed you home from the pond.", "Quiet neighbours. Very wet.", "Somebody in there is looking at you."),
     "profiles": ("Choose a save or start a new adventure.", "Bored of your save? Switch it up!"),
 }
 
@@ -31,6 +32,8 @@ def clock_text(now, blink=True):
 
 def house():
     from Scripts import functions
+    from Scripts import fishing
+    from Scripts.Screens.fish_tank import fish_tank
     from Scripts.Screens.character_screen import character, character_exp_progress
     from Scripts.Screens.inventory_screen import inventory
     from Scripts.Screens.launch_menu import launch_menu, profile_menu_theme
@@ -43,7 +46,7 @@ def house():
     )
     from Scripts.player_colors import color_stops
 
-    screens = {"character": character, "inventory": inventory, "settings": settings, "profiles": launch_menu, "guide": level_guide, "door": mainmenu, "back": mainmenu}
+    screens = {"character": character, "inventory": inventory, "settings": settings, "profiles": launch_menu, "guide": level_guide, "aquarium": fish_tank, "door": mainmenu, "back": mainmenu}
     came_from, game.profiles_to_house = getattr(game, "profiles_to_house", False), False
     player.load()
     period, stops = profile_menu_theme(), color_stops(player)
@@ -56,11 +59,12 @@ def house():
         saves = tuple(bool(save["occupied"]) for save in profiles.previews())
     except (AttributeError, OSError, ValueError):
         saves = (True,)
-    first = {"character": "character", "inventory": "inventory", "settings": "settings", "launch_menu": "profiles", "level_guide": "guide"}.get(getattr(game, "house_place", ""), "character")
+    first = {"character": "character", "inventory": "inventory", "settings": "settings", "launch_menu": "profiles", "level_guide": "guide", "aquarium": "aquarium"}.get(getattr(game, "house_place", ""), "character")
     if came_from:
         first = "profiles"
     back = settings_key_label(bind.back)
-    look = dict(stops=stops, labels={}, keys={"door": back}, back="Esc" if bind.back == "esc" else f"{back}/Esc",
+    swimmers = sorted(fishing.tank(player), key=lambda fish: (fish is not fishing.star(player), -fish.rank))
+    look = dict(stops=stops, fish=tuple(dict.fromkeys(swimmers)), labels={}, keys={"door": back}, back="Esc" if bind.back == "esc" else f"{back}/Esc",
                 saves=saves, active=max(0, getattr(profiles, "active", 1) - 1), pressed=9.0)
     pressed_at = -99.0
 
@@ -117,6 +121,6 @@ def house():
     game.house_place = name
     if name == "profiles":
         game.house_to_profiles = True
-    cue = {"character": "scene_mirror", "inventory": "scene_chest", "settings": "scene_gears", "profiles": "scene_book", "guide": "scene_page"}.get(name, "scene_door")
+    cue = {"character": "scene_mirror", "inventory": "scene_chest", "settings": "scene_gears", "profiles": "scene_book", "guide": "scene_page", "aquarium": "scene_nibble"}.get(name, "scene_door")
     sound(cue, channel="sfx")
     game.goto = screens[name]

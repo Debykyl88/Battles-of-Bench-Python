@@ -7,6 +7,7 @@ from types import SimpleNamespace
 from Scripts.save_backups import backup_before_write
 from Scripts.save_backups import backup_transaction
 from copy import copy
+from Scripts import awakening
 from Scripts.console_input import key
 from Scripts.player_colors import color_stops, portrait_colors
 import os
@@ -54,6 +55,8 @@ INVENTORY_RARITY_STYLES = {
     "03": (xb, (122, 195, 230)),
     "0d": (xd, (214, 138, 230)),
     "0e": (xe, (240, 232, 158)),
+    # Ultra-divine: only an awakened Divine weapon gets here.
+    "0f": ("\x1b[38;2;255;143;116m", (255, 143, 116)),
 }
 
 
@@ -648,7 +651,11 @@ def draw_refinement_menu(item_obj, message="", draw_title=False):
     if message:
         print(f"\033[31;63H{message}{reset}")
     elif current_stage >= WEAPON_REFINEMENT_MAX:
-        print(f"\033[31;63H{xd}{bold}Maximum refinement reached.{reset}")
+        if awakening.ready(item_obj):
+            words = "Choose its effect" if awakening.waiting(item_obj) else f"Awaken for {awakening.GEMS} gems, 1,000,000 gold, 5,000 dust"
+            print(f"\033[31;63H{xlred}{bold}{words} → Enter{reset}")
+        else:
+            print(f"\033[31;63H{xd}{bold}{'Awakened.' if awakening.effect_of(item_obj) else 'Maximum refinement reached.'}{reset}")
     else:
         print(
             f"\033[31;63H{xd}Refine → {bold}Enter/{bind.confirm.title()} "
@@ -656,6 +663,26 @@ def draw_refinement_menu(item_obj, message="", draw_title=False):
             f"{bind.back.title()}/Esc{reset}"
         )
     print(f"\033[32;63H{xlyellow}U  Upgrade all {WORDS[game.sel][0]}{reset}")
+
+
+def awaken_weapon(number, item_obj):
+    """Pay for the awakening of a finished weapon if needed, and choose its effect. Returns a message."""
+    from Scripts.functions import player, read_inventory_item, sound
+    from Scripts.Screens import awaken_scene
+
+    try:
+        if not awakening.waiting(item_obj):
+            short = awakening.missing(player)
+            if short:
+                sound("payment_failed")
+                return "You need " + (", ".join(short[:-1]) + " and " + short[-1] if len(short) > 1 else short[0]) + "."
+            awakening.begin(player, number)
+            item_obj = read_inventory_item(number, "Weapons")
+        awaken_scene.choose(player, number, item_obj)
+    except OSError:
+        sound("error2")
+        return "The save file could not be written. Nothing was changed."
+    return ""
 
 
 def upgrade_selected_item():
@@ -698,7 +725,7 @@ def upgrade_selected_item():
         message = ""
         typed = ""
         draw_title = True
-        screen_mode = None
+        screen_mode, refined_at = None, 0.0
         dialog = open_gear_dialog()
 
 
@@ -752,6 +779,20 @@ def upgrade_selected_item():
                 if lowered not in ("enter", bind.confirm.lower()):
                     continue
 
+                if awakening.ready(item_obj):
+                    # The key that finished the last refinement may still be held.
+                    if time.monotonic() - refined_at < .6:
+                        refined_at = time.monotonic()
+                        continue
+                    message = awaken_weapon(d.currsel, item_obj)
+                    refresh_player_core_stats()
+                    if dialog is not None:
+                        dialog.items[dialog.selected] = load_item(d.currsel, game.sel)
+                        dialog.reopen()
+                    else:
+                        cls()
+                    draw_title = True
+                    continue
                 preview = weapon_refinement_preview(item_obj)
                 if preview["current_stage"] >= WEAPON_REFINEMENT_MAX:
                     message = f"{xd}Maximum refinement reached.{reset}"
@@ -780,6 +821,7 @@ def upgrade_selected_item():
                     record_lifetime(player, weapons_refined=1)
                     player.save()
                 item_obj = copy(item_obj)
+                refined_at = time.monotonic()
                 refresh_player_core_stats()
                 # The new crystal says it all.
                 message = ""
@@ -1345,7 +1387,7 @@ def draw_weapons_menu(items, selected, comparing=(), notice="", hovered=None, sh
                 stats = [(17, "▣", "Owned", format_number(item_obj.quantity)),
                          (18, "✚", "HP restored", f"{HEALING_POTION_HEAL_PERCENT}%")]
             else:
-                rarity = {"08": "common", "02": "rare", "03": "special", "0d": "legendary", "0e": "divine"}.get(item_obj.rarity, "common")
+                rarity = {"08": "common", "02": "rare", "03": "special", "0d": "legendary", "0e": "divine", "0f": "ultra-divine"}.get(item_obj.rarity, "common")
                 type_name = str(getattr(item_obj, "type_raw", "weapon")).lower()
                 subtitle = f"({rarity} {type_name})"
                 value = item_stat_preview(item_obj, category, item_obj.level)
@@ -1400,6 +1442,10 @@ def draw_weapons_menu(items, selected, comparing=(), notice="", hovered=None, sh
                 "Wand of Galanb III.": "Three phantom pigeons aid you. Each inflicts two turns of bleeding every turn.",
             }
             ability_text = special_descriptions.get(item_obj.name, ability_text)
+            awake = awakening.effect_of(item_obj) if category == "Weapons" else None
+            if awake is not None:
+                # Both effects matter, so each gets one line.
+                ability_text = fit_text(ability_text, 50).rstrip()
             ability_lines = textwrap.wrap("✦ Ability: " + ability_text, 63)
             if len(ability_lines) > 2:
                 ability_lines = ability_lines[:2]
@@ -1407,6 +1453,8 @@ def draw_weapons_menu(items, selected, comparing=(), notice="", hovered=None, sh
             new_details = []
             for (listed_index, listed_line) in enumerate(ability_lines):
                 new_details.append((26 + listed_index, xf + (listed_line.replace('Ability:', bold + 'Ability:' + unbold, 1) if listed_index == 0 else listed_line) + reset))
+            if awake is not None:
+                new_details = new_details[:1] + [(27, f"\x1b[38;2;255;143;116m{awake.icon} {bold}{awake.name}:{unbold} {xf}{fit_text(awake.text, 58 - len(awake.name)).rstrip()}{reset}")]
             details = new_details
 
             growth = format_number(float(getattr(item_obj, "level_power", 0)) * 100) + "%/level"

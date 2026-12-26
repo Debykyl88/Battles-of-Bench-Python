@@ -49,6 +49,12 @@ class Fight:
         self.together = False
         # The war drum of the orc camp. Everywhere else there is none.
         self.beat = None
+        # What the ground of a cave region does, see Caves.regions. Everywhere else it does nothing.
+        self.ground = None
+        # Foes that come in once everybody here has fallen.
+        self.waiting = []
+        # What holds several foes together as one creature, see Peak.dragon. Mostly nothing does.
+        self.body = None
         for foe in self.foes:
             foe.fight = self
 
@@ -69,6 +75,15 @@ class Fight:
         for foe in self.foes:
             foe.speed, foe.av = pace, 0
         self.together = self.crowded
+
+    def relieve(self):
+        """Let the next foe in, once nobody is left standing. Returns it, or None."""
+        if self.alive or not self.waiting:
+            return None
+        foe = self.waiting.pop(0)
+        self.join(foe)
+        foe.av = 0
+        return foe
 
     def others(self, enemy):
         return [foe for foe in self.alive if foe is not enemy]
@@ -141,7 +156,9 @@ def advance(gauges, speeds):
 def speeds(player, foes, state=None):
     """The hero's speed, then the speed of every foe, with everything that slows them."""
     slow = .85 if getattr(player, "potion_slow", 0) else 1
-    return [getattr(player, "speed", 100) * slow, *(getattr(foe, "speed", 100) * (1 - (state.marks_of(foe).dizzy if state else 0) / 100) for foe in foes)]
+    pace = [getattr(player, "speed", 100) * slow, *(getattr(foe, "speed", 100) * (1 - (state.marks_of(foe).dizzy if state else 0) / 100) for foe in foes)]
+    ground = getattr(getattr(foes[0], "fight", None), "ground", None) if foes else None
+    return pace if ground is None else [ground.wade(speed) for speed in pace]
 
 
 def next_turn(player, foes, state=None):

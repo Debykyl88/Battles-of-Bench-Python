@@ -285,7 +285,7 @@ def said(title, words, notes=(), *, ink=GOLD, cue="cave_result", picture=None, n
     """Say how something ended, over the scene, until the player goes on."""
     from Scripts.Screens import duel_art as art
     look, ends = _Look(), max(1.0, .6 + .22 * len(notes))
-    base = picture or raised(scene.steppe(True))
+    base = picture or scene.cave_scene.lifted(scene.steppe(True))
     if cue:
         _cue(cue)
     while True:
@@ -299,16 +299,6 @@ def said(title, words, notes=(), *, ink=GOLD, cue="cave_result", picture=None, n
             if t >= ends or not look.animated:
                 return
             look.began -= 9
-
-
-def raised(pixels, up=20, deep=(22, 16, 24)):
-    """A scene moved up, melting into dark ground that has room for words."""
-    tall = len(pixels.rows)
-    result = Pixels(WIDTH, tall)
-    for y in range(tall):
-        under = pixels.rows[min(tall - 1, y + up)]
-        result.rows[y] = [mix(color, deep, max(0, min(1, (y - 40) / 12))) for color in under]
-    return result
 
 
 # ------------------------------------------------------------------ the cook

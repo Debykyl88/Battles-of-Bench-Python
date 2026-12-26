@@ -31,6 +31,8 @@ class Event:
     options: tuple
     # Pages that only another answer leads to are never found in a room.
     hidden: bool = False
+    # The only region where it happens, or nothing.
+    region: str = ""
 
 
 def _always(words, *steps):
@@ -109,7 +111,7 @@ EVENTS = {event.key: event for event in (
         Option("Draw a small duck on the line.", "Legally unclear.", _always("The duck is accepted as a signature. It now owns a share of the cave. You get a potion.", ("potion", 1))),
     )),
     Event("terms_read", "Page 400", ("“The undersigned may choose ONE of the following.”", "You have earned this."), (
-        Option("Clause 7: Improvement.", "Two of your buffs rise to level II.", _always("Clause 7 comes into force.", ("improve", 2)), buff=True),
+        Option("Clause 7: Improvement.", "Two of your buffs rise by one level.", _always("Clause 7 comes into force.", ("improve", 2)), buff=True),
         Option("Clause 12: Compensation.", "Gold worth two and a half fights.", _always("You are compensated.", ("gold", 2.5))),
         Option("Clause 31: Something rare.", "A rare buff.", _always("Clause 31 is stamped, twice.", ("buff", 1))),
     ), hidden=True),
@@ -246,7 +248,7 @@ EVENTS = {event.key: event for event in (
         "“I had everything under control,” it says. “Then I skipped a Guard.”",
         "“May I give you some advice? I have so much of it.”",
     ), (
-        Option("Listen to all of it.", "It takes a while. One of your buffs rises to level II.", _always("There are slides. You learn a lot, and your legs fall asleep.", ("improve", 1), ("health", -6)), buff=True),
+        Option("Listen to all of it.", "It takes a while. One of your buffs rises by one level.", _always("There are slides. You learn a lot, and your legs fall asleep.", ("improve", 1), ("health", -6)), buff=True),
         Option("“Can I have your things?”", "55%: “Take them, I cannot hold anything.” 45%: “Rude.”", _odds(
             (55, "“Well. They would only rust.” It turns around while you search.", ("gear",), ("mind", 3)),
             (45, "It walks through you. Twice. On purpose.", ("health", -17), ("mind", 3)))),
@@ -287,8 +289,80 @@ EVENTS = {event.key: event for event in (
         Option("Take the stairs next to it.", "They go up, down, and back here.", _always("You arrive where you started, fitter than ever.", ("attack", 7), ("health", -4))),
         Option("Listen to the music.", "You are not in a hurry.", _always("It never repeats. When it ends, you know something you did not know before.", ("buff", 0), ("health", 6))),
     )),
+    Event("ring", "A Ring of Mushrooms", (
+        "Eleven mushrooms stand in a perfect circle. There is a gap for a twelfth.",
+        "They have all turned to look at you.",
+    ), (
+        Option("Stand in the gap.", "65%: you belong. 35%: you belong a little too much.", _odds(
+            (65, "Nobody says anything. It is the best meeting you have ever been to.", ("improve", 1), ("health", 12), ("mind", 4)),
+            (35, "Something grows behind your ear. It takes an hour to talk it out of it.", ("poison", 3), ("buff", 1), ("mind", 4)))),
+        Option("Pick one for the road.", "It looks nutritious. It also looks at you.", _odds(
+            (55, "It tastes like roast chicken. You decide not to think about it.", ("health", 35), ("mind", 2)),
+            (45, "It tastes like regret.", ("poison", 4), ("attack", 9)))),
+        Option("Introduce yourself.", "Politeness costs nothing.", _always("They bow, one after the other. It takes some time. Then the ground hands you something.", ("buff", 0), ("mind", -4))),
+    ), region="mushrooms"),
+    Event("fungus", "Fungus Among Us", (
+        "A very tall mushroom blocks the way. It wears a small name tag: “KEVIN”.",
+        "“I have been told that I am growing on people,” says Kevin.",
+    ), (
+        Option("Laugh.", "It has waited a long time for this.", _always("Kevin shakes with joy, and spores rain on everybody. You feel wonderful.", ("health", 20), ("attack", 5), ("mind", -3))),
+        Option("“I have heard that one.”", "50%: he has another one. 50%: he is hurt.", _odds(
+            (50, "“What do you call a mushroom that buys the drinks?” You both know. He buys the drinks.", ("potion", 2)),
+            (50, "Kevin says nothing. He just stands there, and slowly closes his cap.", ("health", -10), ("mind", 6)))),
+        Option("Trade jokes for gold.", "Costs gold worth one fight. He knows a collector.", _always("The collector is also Kevin. He has excellent taste.", ("buff", 1)), price=1),
+    ), region="mushrooms"),
+    Event("pearl", "Rather Large Clam", (
+        "A clam as big as a bathtub lies open. Inside, a pearl.",
+        "Somebody has written “HONEST CLAM” on the shell.",
+    ), (
+        Option("Take the pearl.", "55%: it is honest. 45%: it is a clam.", _odds(
+            (55, "It lets you. It even nods.", ("gold", 2.2)),
+            (45, "Snap. It is very sorry about it afterwards. It still has your glove.", ("health", -18), ("gold", .5)))),
+        Option("Give it something for the pearl.", "Costs gold worth half a fight.", _always("The clam counts the coins, closes, and slides a parcel across.", ("buff", 1), ("mind", -3)), price=.5),
+        Option("Close it. It must be cold.", "You are not here for the pearls. Are you?", _always("A bubble rises. Inside the bubble, somebody says thank you.", ("health", 24), ("energy",), ("mind", -5))),
+    ), region="halls"),
+    Event("ferry", "The Ferryman", (
+        "A hooded figure waits in a very small boat. The water is up to your knees.",
+        "“Two coins,” it says. “I know what it looks like. I have a licence.”",
+    ), (
+        Option("Pay for the crossing.", "Costs gold worth half a fight. It is eleven steps wide.", _always("The view is lovely. You arrive rested, and he lets you keep the oar.", ("health", 22), ("improve", 1)), price=.5),
+        Option("Walk next to the boat.", "It is eleven steps wide.", _odds(
+            (60, "He rows beside you in silence. Halfway across, you find something with your foot.", ("gold", 1.3)),
+            (40, "The seventh step is much deeper than the sixth.", ("health", -15), ("mind", 3)))),
+        Option("Ask for a turn at rowing.", "He has waited four hundred years for that.", _odds(
+            (70, "He takes your seat and closes his eyes. He pays the full fare.", ("gold", 1), ("attack", 6), ("mind", -4)),
+            (30, "You row into the wall. He laughs so hard that the boat sinks.", ("health", -9), ("buff", 0)))),
+    ), region="halls"),
+    Event("double", "You, but Shinier", (
+        "A crystal wall shows you a better version of yourself. Straighter teeth, better boots.",
+        "It taps against the glass from the other side.",
+    ), (
+        Option("Swap places for a minute.", "What could possibly happen?", _odds(
+            (55, "It comes back with new boots and a story. You keep both.", ("improve", 1), ("gold", .8), ("mind", 3)),
+            (45, "It comes back with your lunch eaten.", ("health", -14), ("buff", 1), ("mind", 5)))),
+        Option("Ask for its boots.", "They really are better.", _odds(
+            (60, "It sighs, and pushes them through the glass. Yours were a gift anyway.", ("gear",)),
+            (40, "“Get your own,” it says, and draws a moustache on your face.", ("attack", 6)))),
+        Option("Compliment its teeth.", "It practised that smile.", _always("It blushes, and the whole wall turns pink. The light does you good.", ("health", 26), ("mind", -4))),
+    ), region="vaults"),
+    Event("collector", "Museum of Loud Things", (
+        "Rows of crystals on small cushions. A sign: PLEASE DO NOT SING.",
+        "A tiny guard in a tiny uniform is already looking at you.",
+    ), (
+        Option("Sing.", "50%: standing ovation. 50%: standing charges.", _odds(
+            (50, "Every crystal joins in. The guard wipes away a tear, and then a shelf.", ("buff", 2), ("health", -10), ("mind", 6)),
+            (50, "Four hundred years of careful collecting. You offer to pay. The guard accepts.", ("purse", -25), ("mind", 6)))),
+        Option("Take the tour.", "Costs gold worth half a fight, and an hour.", _always("“And this one goes PING,” whispers the guard. It is the best one. You may keep a copy.", ("buff", 1), ("mind", -3)), price=.5),
+        Option("Walk through on your toes.", "Everybody appreciates that.", _always("The guard salutes. There is a refund for quiet visitors. Nobody has ever claimed it.", ("gold", 1.2), ("mind", -2))),
+    ), region="vaults"),
 )}
-FOUND = tuple(key for key, event in EVENTS.items() if not event.hidden)
+FOUND = tuple(key for key, event in EVENTS.items() if not event.hidden and not event.region)
+
+
+def local(region):
+    """Occurrences that only happen in one region."""
+    return tuple(key for key, event in EVENTS.items() if event.region == region) if region else ()
+
 
 WELL = Event("well", "Wishing well", ("The water is black and very still.", "Somebody has written “NO REFUNDS” on the rim."), (
     Option("Throw in gold.", "Costs gold worth one fight.", _odds(

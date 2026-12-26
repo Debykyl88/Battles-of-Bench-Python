@@ -767,6 +767,24 @@ def forge_substat_3(rng):
     return _substat(rng, 3)
 
 
+def forge_awaken(rng):
+    """The weapon rises, red light gathers in it, one blow lands at 2.75 seconds, and it wakes up."""
+    m = Mix(8.6)
+    line = curve(2.75, (0, 0), (.6, .25), (2.3, 1), (2.75, 0))
+    m.add(air(rng, 2.75, curve(2.75, (0, 160), (2.6, 1900)), .6) * line, 0, .6, -.2).add(air(rng, 2.75, curve(2.75, (0, 70), (2.6, 190)), .7) * line, 0, .9)
+    m.add(choir(2.9, (D3 / 2, D3, A3, D3 * 1.189), rng, 1.6, .25, .3), 0, .9)
+    # A slow heart: two soft beats, three times, a little closer together each time.
+    for at in (.55, 1.25, 1.85):
+        m.add(thump(.5, 78, 40, .03, .11), at, .8).add(thump(.5, 70, 38, .03, .1), at + .2, .55)
+    grains(rng, m, 22, 1.1, 2.6, lambda part: ring(.3, [(rng.uniform(700, 1500) * (1 + part), .3, .05)], .002, rng), .1, .8)
+    m.add(thump(1.9, 120, 32, .03, .45), 2.75, 1.5).add(anvil(2.4, D3, rng, .9, .9), 2.75, .5).add(air(rng, 1.8, curve(1.8, (0, 3600), (1.8, 300)), .7) * swell(1.8, .01, .5), 2.75, .6)
+    m.add(choir(5.2, (D3 / 2, D3, A3, D4, FS4, A4), rng, .16, 2.2, .5), 2.78, 1.5)
+    for index, note in enumerate((D3, A3, D4, FS4, A4, D5, FS5, A5, D6)):
+        m.add(harp(3.2, note, 1.0), 2.95 + index * .1, .36, -.6 + index * .15)
+    grains(rng, m, 18, 3.6, 5.6, lambda part: mallet(.9, (A4, D5, FS5, A5)[int(rng.integers(4))], .24), .06, .9)
+    return m.room(rng, 2.6, .44, 4000), .19
+
+
 def forge_lock(rng):
     # Chain links run over the gear, then the padlock snaps shut.
     m = Mix(2.2)
@@ -1735,6 +1753,65 @@ def cave_home(rng):
     return m.room(rng, 2.0, .38, 3400), .075
 
 
+def cave_spores(rng):
+    # A soft cap lets go of its dust, and an eyelid gets heavy.
+    m = Mix(2.6).add(thump(.4, 130, 66, .03, .09), 0, .6).add(air(rng, 1.3, curve(1.3, (0, 1500), (1.3, 380)), .7) * swell(1.3, .1, .4), 0, .5)
+    for index, note in enumerate((A4, FS4, D4)):
+        m.add(mallet(1.6, note, .4), .25 + index * .22, .24, -.3 + index * .3)
+    return m.room(rng, 1.8, .4, 2200), .05
+
+
+def cave_shard(rng):
+    # Something rings, turns, and comes back out of the crystal.
+    m = Mix(2.4).add(air(rng, .3, curve(.3, (0, 1200), (.3, 3800)), .5) * swell(.3, .16, .06), 0, .4).add(thump(.3, 190, 80, .01, .05), .27, .6)
+    m.add(ring(1.4, [(A4 * r, .5 / (n + 1), .4 / (n + 1)) for n, r in enumerate((1, 2.01, 2.99, 4.2))], .003, rng), .27, .3, .3)
+    m.add(harp(1.4, D5, .5), .34, .22, -.3)
+    return m.room(rng, 1.7, .38, 3600), .06
+
+
+def cave_mushrooms(rng):
+    # Big soft caps breathe, and small ones hum along.
+    m = Mix(4.6).add(choir(4, (D3, A3, D4, E4), rng, 1.0, 1.6, .4), 0, .6).add(air(rng, 3.4, curve(3.4, (0, 280), (1.6, 700), (3.4, 260)), .7) * swell(3.4, 1.2, 1.0), 0, .4)
+    for index, note in enumerate((D4, A4, E4 * 2, B4, FS5)):
+        m.add(mallet(2, note, .5), .7 + index * .42, .22, -.5 + index * .25)
+    return m.room(rng, 2.6, .5, 2600), .06
+
+
+def cave_halls(rng):
+    # Water far below, and drops that take their time.
+    m = Mix(4.8).add(air(rng, 4, curve(4, (0, 240), (1.8, 620), (4, 220)), .8) * swell(4, 1.3, 1.2), 0, .6).add(choir(4, (D3 / 2, D3, A3), rng, 1.3, 1.6, .3), 0, .5)
+    for index in range(6):
+        m.add(_drop(rng, 330 + 110 * (index * 5 % 4)), .5 + index * .5, .42 - index * .03, (-.6, .5, -.2)[index % 3])
+    return m.room(rng, 3.0, .55, 2300), .06
+
+
+def cave_vaults(rng):
+    # Light on cut stone: a slow run of glassy notes over a held chord.
+    m = Mix(4.8).add(choir(4.2, (D3, A3, FS4, A4), rng, 1.0, 1.7, .5), 0, .5)
+    for index, note in enumerate((D5, FS5, A4, E5, B4, A5, D5)):
+        m.add(mallet(2.4, note, .6), .35 + index * .34, .2, (-.6, .6, -.2, .3)[index % 4]).add(harp(2.0, note / 2, .4), .36 + index * .34, .13)
+    return m.room(rng, 2.8, .5, 3900), .06
+
+
+def cave_fuse(rng):
+    # Two cards lean on each other for a second and a half, then they are one.
+    m = Mix(5).add(air(rng, 1.6, curve(1.6, (0, 220), (1.5, 2300)), .6) * curve(1.6, (0, 0), (.4, .4), (1.45, 1), (1.6, 0)), 0, .5)
+    m.add(choir(1.8, (D3, A3), rng, 1.1, .3), 0, .5, -.4).add(choir(1.8, (E4, A3), rng, 1.1, .3), 0, .4, .4)
+    m.add(thump(1.1, 130, 44, .04, .26), 1.5, 1.0).add(choir(3, (D3, A3, D4, FS4, A4), rng, .1, 1.3, .5), 1.5, .8)
+    for index, note in enumerate((D4, FS4, A4, D5, FS5, A5)):
+        m.add(harp(2.4, note, .8), 1.52 + index * .07, .3, -.5 + index * .2)
+    return m.room(rng, 1.9, .4, 3800), .11
+
+
+def cave_third(rng):
+    # The third star: three notes that climb and stay up there.
+    m = Mix(2.8).add(thump(.4, 150, 70, .02, .08), 0, .5)
+    for index, note in enumerate((D4, A4, D5)):
+        m.add(harp(2, note, .8), index * .12, .36, -.3 + index * .3).add(mallet(2, note, .5), index * .12, .24)
+    m.add(choir(2.2, (D4, FS4, A4), rng, .3, 1.0, .5), .3, .4)
+    return m.room(rng, 1.7, .36, 3600), .07
+
+
 def _skin(rng, size=1.0):
     """A big soft drum: felt on hide, and the ground answers."""
     m = Mix(1.4).add(thump(.8, 108 * size, 46 * size, .018, .2), 0, 1.0).add(thump(.2, 260 * size, 120 * size, .006, .03), 0, .35)
@@ -1885,11 +1962,244 @@ def keep_bow(rng):
     return m.add(choir(1.6, (D3, A3), rng, .3, .7, .3), .2, .3).room(rng, 2.0, .42, 2000), .055
 
 
-RECIPES = {name: item for name, item in list(globals().items()) if name.startswith(("cave_", "duel_", "forge_", "keep_", "scene_", "steppe_"))}
+def scene_peak(rng):
+    # Sixteen seconds of thin wind, and two very long snores behind the summit.
+    m = Mix(17)
+    for pan, tone in ((-.5, 420), (.6, 610)):
+        m.add(air(rng, 17, tone, .6) * np.interp(clock(17), np.linspace(0, 17, 12), rng.uniform(.2, .9, 12)), 0, .34, pan)
+    for at in (1.2, 9.2):
+        m.add(air(rng, 2.6, curve(2.6, (0, 130), (2.6, 210)), .5) * swell(2.6, 1.5, .5), at, .8, .25)
+        m.add(air(rng, 3, curve(3, (0, 190), (3, 90)), .5) * swell(3, .7, .9), at + 3, .6, .25)
+    return m.room(rng, 2.8, .5, 1100, ring=0), .026
+
+
+def peak_climb(rng):
+    # Boots, rope and a little gravel on the way up.
+    m = Mix(1.5)
+    for index in range(4):
+        m.add(thump(.14, 150 + index * 14, 90, .012, .03), index * .15, .5, -.2 + index * .12)
+        m.add(air(rng, .2, 1500 + index * 160, .8) * swell(.2, .02, .05), index * .15 + .03, .16)
+    return m.room(rng, 1.2, .3, 2200), .05
+
+
+def peak_stones(rng):
+    m = Mix(2.4)
+    for index in range(13):
+        at = .05 + index * .085 + rng.uniform(0, .05)
+        m.add(thump(.18, rng.uniform(150, 330), rng.uniform(80, 130), .012, .035), at, rng.uniform(.25, .7), rng.uniform(-.5, .5))
+    m.add(air(rng, 1.6, curve(1.6, (0, 900), (1.6, 320)), 1.0) * swell(1.6, .2, .5), .1, .3)
+    return m.room(rng, 1.6, .36, 1900), .075
+
+
+def peak_crack(rng):
+    m = Mix(1.9)
+    m.add(air(rng, .5, 700, .8) * swell(.5, .12, .14), 0, .34)
+    for index, note in enumerate((A4, D5, FS5, A5)):
+        m.add(harp(1.2, note, .4), .28 + index * .07, .3, -.3 + index * .2)
+    return m.room(rng, 1.3, .32, 3200), .06
+
+
+def peak_tiptoe(rng):
+    m = Mix(1.4)
+    for index in range(5):
+        m.add(thump(.09, 210 + 24 * (index % 2), 150, .01, .018), index * .15, .45, (-.2, .2)[index % 2])
+    return m.room(rng, .9, .24, 2400), .03
+
+
+def peak_rest(rng):
+    m = Mix(2.4)
+    m.add(air(rng, 1.4, curve(1.4, (0, 380), (1.4, 760)), .8) * swell(1.4, .3, .4), 0, .3)
+    for index, note in enumerate((D3, A3, FS4)):
+        m.add(mallet(1.8, note, .8), .15 + index * .16, .36, -.2 + index * .2)
+    return m.room(rng, 1.8, .4, 2200), .055
+
+
+def peak_hum(rng):
+    # Three slow notes with the mouth closed.
+    m = Mix(3.4)
+    for index, (note, long) in enumerate(((A3, .7), (FS4 / 2, .7), (D3, 1.3))):
+        m.add(choir(long + .5, (note, note * 2.0), rng, .16, .35, long * .5), index * .72, .6)
+    return m.room(rng, 2.2, .45, 1500), .055
+
+
+def peak_wake(rng):
+    # A yawn the size of a mountain.
+    m = Mix(3.6)
+    m.add(air(rng, 2.8, curve(2.8, (0, 120), (1.0, 330), (2.8, 90)), .5) * swell(2.8, .9, .7), 0, .9)
+    m.add(choir(2.8, (D2, A2), rng, .8, .7), 0, .5)
+    m.add(thump(1.2, 74, 36, .05, .35), .9, .8)
+    return m.room(rng, 2.6, .46, 1100), .085
+
+
+def peak_wings(rng):
+    m = Mix(1.3)
+    m.add(air(rng, .9, curve(.9, (0, 160), (.9, 480)), .7) * swell(.9, .45, .16), 0, .8)
+    return m.room(rng, 1.0, .28, 1700), .06
+
+
+def peak_gust(rng):
+    m = Mix(1.7)
+    m.add(air(rng, 1.2, curve(1.2, (0, 1100), (1.2, 260)), .9) * swell(1.2, .05, .32), 0, .9).add(thump(.5, 96, 48, .02, .12), 0, .7)
+    return m.room(rng, 1.3, .32, 2300), .085
+
+
+def peak_tail(rng):
+    m = Mix(1.8)
+    m.add(air(rng, .5, curve(.5, (0, 420), (.5, 900)), .8) * swell(.5, .1, .1), 0, .4).add(thump(.8, 104, 40, .02, .18), .1, 1.1)
+    for index in range(6):
+        m.add(thump(.1, 260 - index * 20, 140, .01, .02), .2 + index * .06, .24, rng.uniform(-.5, .5))
+    return m.room(rng, 1.4, .32, 1700), .095
+
+
+def peak_won(rng):
+    # Warm chords, and a last sleepy breath.
+    m = Mix(4.4)
+    for index, note in enumerate((D3, A3, D4, FS4, A4, D5)):
+        m.add(harp(2.8, note, 1.2), index * .13, .42, -.4 + index * .16)
+    m.add(choir(3.2, (D3, FS4, A4), rng, .5, .9, .4), .7, .36)
+    m.add(air(rng, 1.8, curve(1.8, (0, 220), (1.8, 100)), .5) * swell(1.8, .6, .5), 2.2, .3)
+    return m.room(rng, 2.6, .46, 2800), .075
+
+
+def scene_ruins(rng):
+    # Sixteen seconds of a large warm room: air, leaves, and one drop of water.
+    m = Mix(17)
+    m.add(choir(17, (D3, A3), rng, 5, 5, 6), 0, .12)
+    for pan, tone in ((-.6, 900), (.6, 1500)):
+        m.add(air(rng, 17, tone, .7) * np.interp(clock(17), np.linspace(0, 17, 15), rng.uniform(.1, .8, 15)), 0, .2, pan)
+    for at in (3.1, 8.4, 13.2):
+        m.add(thump(.2, 620, 900, .02, .03), at, .22, rng.uniform(-.6, .6))
+    return m.room(rng, 3, .55, 1900, ring=0), .022
+
+
+def ruins_door(rng):
+    m = Mix(2.2)
+    m.add(air(rng, 1.2, curve(1.2, (0, 210), (1.2, 340)), .6) * swell(1.2, .3, .4), 0, .7).add(thump(.6, 92, 46, .02, .14), .9, .8)
+    return m.room(rng, 1.8, .4, 1400), .07
+
+
+def ruins_turn(rng):
+    # Stone turns on stone and settles in its notch.
+    m = Mix(1.1)
+    m.add(air(rng, .32, curve(.32, (0, 420), (.32, 300)), .6) * swell(.32, .06, .12), 0, .7).add(thump(.25, 170, 92, .012, .05), .24, .8)
+    return m.room(rng, .9, .26, 1700), .055
+
+
+def ruins_mirror(rng):
+    m = Mix(1.3)
+    m.add(thump(.12, 300, 190, .01, .025), 0, .4).add(harp(1.0, D5, .3), .05, .3, -.2).add(harp(1.0, A5, .25), .1, .18, .25)
+    return m.room(rng, 1.1, .3, 3600), .045
+
+
+def ruins_weight(rng):
+    m = Mix(1.4)
+    m.add(air(rng, .22, 520, .7) * swell(.22, .06, .07), 0, .22).add(thump(.45, 150, 62, .014, .09), .2, 1.0)
+    for index in range(3):
+        m.add(mallet(.4, D3 * (1 + index * .01), .08), .34 + index * .09, .2 / (index + 1))
+    return m.room(rng, 1.0, .28, 1700), .06
+
+
+def ruins_star(rng):
+    m = Mix(1.7)
+    for index, note in enumerate((A4, D5)):
+        m.add(mallet(1.3, note, .5), index * .06, .36, -.2 + index * .4)
+    return m.room(rng, 1.6, .38, 3400), .045
+
+
+def ruins_hint(rng):
+    # Somebody very old clears his throat, helpfully.
+    m = Mix(1.9)
+    m.add(air(rng, .5, curve(.5, (0, 240), (.5, 170)), .5) * swell(.5, .1, .14), 0, .5)
+    m.add(choir(1.1, (D4, A4), rng, .2, .4), .3, .5)
+    return m.room(rng, 1.6, .4, 2400), .05
+
+
+def ruins_solved(rng):
+    m = Mix(4)
+    m.add(thump(.7, 100, 50, .02, .16), 0, .7)
+    for index, note in enumerate((D4, FS4, A4, D5, FS5)):
+        m.add(harp(2.6, note, 1.0), .12 + index * .1, .42, -.4 + index * .2)
+    m.add(choir(2.8, (D3, A3, FS4), rng, .4, .9, .3), .4, .4)
+    return m.room(rng, 2.6, .46, 3000), .075
+
+
+def scene_bench(rng):
+    # Old oak takes somebody's weight, and somebody breathes out.
+    m = Mix(1.6)
+    m.add(thump(.3, 180, 96, .014, .05), 0, .6)
+    for index in range(5):
+        m.add(mallet(.12, 190 + index * 14, .03), .1 + index * .045, .16)
+    m.add(air(rng, .8, curve(.8, (0, 900), (.8, 420)), .5) * swell(.8, .3, .4), .4, .22)
+    return m.room(rng, .9, .2, 2000), .05
+
+
+def scene_dusk(rng):
+    # Sixteen seconds of a village that has nothing left to do today.
+    m = Mix(17)
+    m.add(choir(17, (D3, A3, D4), rng, 5, 5, 6), 0, .16)
+    m.add(air(rng, 17, 700, .6) * np.interp(clock(17), np.linspace(0, 17, 13), rng.uniform(.2, .8, 13)), 0, .16)
+    for at, note in ((1.5, A4), (4.2, FS4), (6.6, D4), (9.8, A4), (12.1, D5), (14.0, FS4)):
+        m.add(harp(3.0, note, 1.2), at, .2, rng.uniform(-.4, .4))
+    return m.room(rng, 3, .5, 2400, ring=0), .03
+
+
+def scene_pond(rng):
+    # Sixteen seconds of water against wood, reeds, and one frog with little to say.
+    m = Mix(17)
+    m.add(air(rng, 17, 520, .7) * np.interp(clock(17), np.linspace(0, 17, 19), rng.uniform(.15, .8, 19)), 0, .3, -.4)
+    m.add(air(rng, 17, 2400, .8) * np.interp(clock(17), np.linspace(0, 17, 11), rng.uniform(.05, .35, 11)), 0, .16, .5)
+    for at in (1.2, 3.9, 6.1, 9.4, 12.2, 14.6):
+        m.add(thump(.24, 300, 190, .05, .06), at, .2, rng.uniform(-.7, .3))
+    for at in (5.0, 5.3, 11.4):
+        m.add(thump(.12, 210, 160, .02, .04), at, .22, .6)
+    return m.room(rng, 2, .3, 2400, ring=0), .024
+
+
+def scene_cast(rng):
+    m = Mix(1.7)
+    m.add(swish(rng, .4, 700, 2100, .5), 0, .5).add(thump(.2, 520, 210, .03, .05), .72, .6, .3)
+    m.add(air(rng, .4, 1300, .8) * swell(.4, .01, .1), .73, .25, .3)
+    return m.room(rng, 1, .2, 3000), .045
+
+
+def scene_nibble(rng):
+    m = Mix(.6)
+    m.add(thump(.14, 460, 260, .03, .035), 0, .6).add(thump(.12, 540, 330, .03, .025), .11, .3, .2)
+    return m.room(rng, .7, .2, 2600), .028
+
+
+def scene_bite(rng):
+    # The float goes under: a deep plop that nobody can miss.
+    m = Mix(1.1)
+    m.add(thump(.4, 380, 105, .07, .1), 0, 1.0).add(air(rng, .5, 900, .9) * swell(.5, .01, .13), .02, .5)
+    m.add(mallet(.7, A4, .25), .02, .35)
+    return m.room(rng, .9, .22, 2600), .06
+
+
+def scene_catch(rng):
+    m = Mix(2.6)
+    m.add(air(rng, .7, curve(.7, (0, 700), (.7, 2200)), .9) * swell(.7, .04, .2), 0, .6)
+    for index, note in enumerate((D4, A4, D5)):
+        m.add(harp(1.9, note, .8), .3 + index * .1, .4, -.3 + index * .3)
+    for index in range(5):
+        m.add(thump(.1, 500 + index * 40, 300, .02, .025), .5 + index * .11, .14, rng.uniform(-.6, .6))
+    return m.room(rng, 1.8, .34, 3200), .06
+
+
+def scene_stamp(rng):
+    # Wood on paper on wood, and a few coins.
+    m = Mix(1.5)
+    m.add(thump(.3, 170, 74, .014, .07), 0, 1.0).add(air(rng, .12, 1500, .8) * swell(.12, .004, .03), 0, .3)
+    for index in range(4):
+        m.add(mallet(.5, D5 * (1, 1.26, 1.5, 1.68)[index], .16), .3 + index * .07, .2, -.2 + index * .15)
+    return m.room(rng, 1, .24, 3000), .06
+
+
+RECIPES = {name: item for name, item in list(globals().items()) if name.startswith(("cave_", "duel_", "forge_", "keep_", "peak_", "ruins_", "scene_", "steppe_"))}
 
 
 # Ambience that repeats without a gap.
-LOOPS = {"duel_camp", "scene_cave", "scene_hearth", "scene_keep", "scene_night", "scene_steppe", "scene_water"}
+LOOPS = {"duel_camp", "scene_cave", "scene_hearth", "scene_keep", "scene_night", "scene_dusk", "scene_peak", "scene_pond", "scene_ruins", "scene_steppe", "scene_water"}
 
 
 def _loudest(data):

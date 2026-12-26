@@ -7,8 +7,8 @@ so opening the game again never changes a result.
 import json
 import random
 
-from Scripts.Caves import buffs, gems, layout, occurrences
-from Scripts.Caves.buffs import BUFFS, COMMON, DEALS, LEGENDARY, RARE
+from Scripts.Caves import buffs, gems, layout, occurrences, regions, steps, today
+from Scripts.Caves.buffs import BEST, BUFFS, CARDS, COMMON, DEALS, FUSIONS, LEGENDARY, LEVELS, RARE
 from Scripts.journeys import Journey
 
 LENGTHS = {1: "Short", 2: "Normal", 3: "Long"}
@@ -37,12 +37,14 @@ TRICK_FROM = 60
 PRIZES = ("chests", "hoard", "armoury", "statues")
 # The hoard: gold per handful, how likely it slides at the first one, and how much likelier with each.
 HANDFUL, SLIDE, STEEPER, HANDFULS = .55, .06, .11, 7
-STATUES = {"strong": "All damage +8%.", "whole": "Restore 45% health.", "bright": "Raise a random buff to level II.", "thirsty": "Two potions.", "odd": "Two common buffs."}
+STATUES = {"strong": "All damage +8%.", "whole": "Restore 45% health.", "bright": "Raise a random buff by one level.", "thirsty": "Two potions.", "odd": "Two common buffs."}
 CHESTS = {"gold": "It jingles.", "gear": "It rattles.", "potion": "It gurgles.", "buff": "It hums."}
 POISON = 5  # percent of health per new room
 STORE = {COMMON: 1.3, RARE: 2.2, LEGENDARY: 3.8}
-# Trips from version 1 keep the rooms they had.
-VERSION, EDITION = 2, 2
+# Trips from older versions keep the rooms and foes they had.
+VERSION, EDITION = 3, 3
+SKIPPED = .35  # what leaving all cards pays, in won fights
+LOCALS = .5  # how often an ordinary fight is against somebody who only lives in this region
 
 
 def _path():
@@ -63,7 +65,11 @@ class Trip(Journey):
         "instant": bool, "saved": bool, "tricked": bool, "over": bool, "here": list, "visited": list, "done": list, "gear": list, "seen": list,
         "deals": list, "beaten": list, "ranks": dict, "pending": dict, "lie": list, "wares": dict,
         "edition": int, "taken": int,
+        # The difficulty step, and for the trip of the day its day and rules. holes counts what the shovel dug.
+        "step": int, "day": int, "rules": list, "holes": int,
     }
+    # What the file of an older version does not have.
+    ADDED = {1: {"edition": 1, "taken": 0}, 2: {"step": 0, "day": 0, "rules": [], "holes": 0}}
 
     def __init__(self, **state):
         for name, kind in self.FIELDS.items():
@@ -71,22 +77,36 @@ class Trip(Journey):
         self._floor = None
         # Set while a fight runs: what the fight sees of the buffs.
         self.boons = None
-        self.active = True
+        self.active, self.last_pay = True, 0
 
     # ------------------------------------------------------- start and save
 
     @classmethod
-    def start(cls, player, length, seed=None):
+    def start(cls, player, length, seed=None, step=0):
         owned = gems.owned(player)
         potions = 1 + ("potion" in owned)
         feats = getattr(player, "feats", None) or {}
         trip = cls(seed=random.randrange(1 << 40) if seed is None else seed, length=length, depth=1, level=int(player.level), health=1.0,
-                   potions=potions, brought=potions, edition=EDITION, rerolls=int("reroll" in owned), story=not feats.get("boss:Mossy"))
+                   potions=potions, brought=potions, edition=EDITION, step=step, rerolls=int("reroll" in owned), story=not feats.get("boss:Mossy"))
         trip.here = list(trip.floor.start)
         trip.visited = [trip.here]
         trip.done = [trip.here]
         if "buff" in owned:
             trip.offer(player, "start")
+        return trip
+
+    @classmethod
+    def start_today(cls, player, day=None):
+        """The trip of the day. It is the same for every try, and nothing from the gem board helps."""
+        day = today.day_of() if day is None else day
+        good, mean = today.rules_of(day)
+        potions = 4 if good == "flask" else 1
+        trip = cls(seed=today.seed_of(day), length=today.LENGTH, depth=1, level=int(player.level), health=1.0, potions=potions, brought=potions,
+                   edition=EDITION, day=day, rules=[good, mean])
+        trip.here = list(trip.floor.start)
+        trip.visited, trip.done = [trip.here], [trip.here]
+        for key in today.cards_of(day):
+            trip.give(key)
         return trip
 
     def to_text(self):
@@ -98,9 +118,10 @@ class Trip(Journey):
         try:
             state = json.loads(text)
             version = state.pop("version", None) if isinstance(state, dict) else None
-            if version == 1:
-                state = {**state, "edition": 1, "taken": 0}
-            if version not in (1, VERSION) or set(state) != set(cls.FIELDS):
+            if type(version) is int and 0 < version < VERSION:
+                for older in range(version, VERSION):
+                    state = {**state, **json.loads(json.dumps(cls.ADDED[older]))}
+            if type(version) is not int or not 1 <= version <= VERSION or set(state) != set(cls.FIELDS):
                 raise ValueError("not a trip")
             for name, kind in cls.FIELDS.items():
                 value = state[name]
@@ -119,12 +140,14 @@ class Trip(Journey):
         places = [self.here, *self.visited, *self.done, *([self.lie[:2]] if self.lie else [])]
         fine = (
             self.length in LENGTHS and 1 <= self.edition <= EDITION and 0 < self.health <= 1 and self.mind <= 100 and all(tuple(place) in cells for place in places)
-            and self.here in self.visited and set(self.ranks) <= set(BUFFS) and all(rank in (1, 2) for rank in self.ranks.values())
+            and self.here in self.visited and set(self.ranks) <= set(CARDS) and all(type(rank) is int and 1 <= rank <= (1 if key in FUSIONS else BEST) for key, rank in self.ranks.items())
+            and self.step <= steps.HIGHEST and all(rule in today.GOOD or rule in today.MEAN for rule in self.rules)
             and set(self.deals) <= set(DEALS) and set(self.seen) <= set(occurrences.EVENTS) and set(self.beaten) <= set(BOSSES)
             and (not self.lie or self.lie[2] in layout.KINDS)
             and all(category in ("Weapons", "Bodywear", "Helmets") and all(isinstance(part, str) and ";;" not in part and "\n" not in part for part in parts)
                     and len(parts) == (13 if category == "Weapons" else 9) for category, parts in self.gear)
-            and all(set(offer) == {"cards", "take"} and set(offer["cards"]) <= set(BUFFS) and 0 < offer["take"] <= 2 for offer in ([self.pending] if self.pending else []))
+            and all({"cards", "take"} <= set(offer) <= {"cards", "take", "least"} and set(offer["cards"]) <= set(CARDS) and 0 < offer["take"] <= 3
+                    and offer.get("least", 0) in (COMMON, RARE, LEGENDARY) for offer in ([self.pending] if self.pending else []))
         )
         if not fine:
             raise ValueError("not a trip")
@@ -141,8 +164,24 @@ class Trip(Journey):
     @property
     def floor(self):
         if self._floor is None or self._floor[0] != self.depth:
-            self._floor = self.depth, layout.build(self.seed, self.depth, self.boss_floor, self.edition)
+            self._floor = self.depth, layout.build(self.seed, self.depth, self.boss_floor, self.edition, int(self.step >= steps.CROWDED))
         return self._floor[1]
+
+    @property
+    def region(self):
+        """Where this floor lies."""
+        return regions.REGIONS[regions.region_of(self.seed, self.depth) if self.edition > 2 else regions.TUNNELS]
+
+    def of(self, key, place=0):
+        """What a buff is worth right now, also as a part of a fusion."""
+        rank = buffs.spread(self.ranks).get(key, 0) if self.ranks else 0
+        return BUFFS[key].values(rank)[place] if rank else 0
+
+    def best(self, key):
+        return buffs.spread(self.ranks).get(key, 0) >= BEST
+
+    def kin(self, family, cards):
+        return buffs.counts(self.ranks)[family] >= cards
 
     @property
     def boss_floor(self):
@@ -175,11 +214,13 @@ class Trip(Journey):
         """What the sign on a door says. It is almost always true."""
         if self.lie and tuple(self.lie[:2]) == tuple(cell) and not self.was_in(cell):
             return self.lie[2]
+        if "signs" in self.rules and not self.was_in(cell) and "map" not in buffs.spread(self.ranks):
+            return "event"
         return self.floor.rooms[tuple(cell)].kind
 
     def known(self):
         """Rooms on the small map: seen ones, and what the signs of their doors say."""
-        if "map" in self.ranks:
+        if "map" in buffs.spread(self.ranks):
             return {cell: room.kind for cell, room in self.floor.rooms.items()}
         cells = {tuple(cell): self.sign(cell) for cell in self.visited}
         for cell in list(cells):
@@ -223,11 +264,18 @@ class Trip(Journey):
         self.visited.append(list(self.cell))
         notes = []
         self.stir({"elite": 5, "corrupted": 7}.get(self.room.kind, 2))
-        rank = self.ranks.get("shovel")
-        if rank:
-            notes.append(self._earn(BUFFS["shovel"].values(rank)[0] / 100))
-        if "soup" in self.ranks:
-            gained = self.heal(BUFFS["soup"].values(self.ranks["soup"])[0])
+        if self.of("shovel"):
+            notes.append(self._earn(self.of("shovel") / 100))
+            self.holes += 1
+            if self.best("shovel") and self.holes % 4 == 0:
+                self.potions += 1
+                notes.append("The shovel hit a potion")
+        if self.of("interest"):
+            grown = min(round(self.gold * self.of("interest") / 100), self.price(2 if self.best("interest") else 1))
+            self.gold += grown
+            notes += [f"Interest: +{grown:,} gold"] if grown else []
+        if self.of("soup"):
+            gained = self.heal(self.of("soup"))
             notes += [f"Soup: +{gained}% health"] if gained else []
         if self.poison:
             self.poison -= 1
@@ -256,7 +304,13 @@ class Trip(Journey):
         self.visited, self.done, self.lie, self.wares, self.saved = [self.here], [self.here], [], {}, False
         self.taken = 0
         self.stir(4 if self.depth <= self.length else 6)
-        return self.heal(STAIRS + (BUFFS["stairs"].values(self.ranks["stairs"])[0] if "stairs" in self.ranks else 0))
+        self.potions += self.best("stairs")
+        return self.heal((STAIRS + self.of("stairs")) * self.tired)
+
+    @property
+    def tired(self):
+        """What resting is still worth on the higher steps."""
+        return 2 / 3 if self.step >= steps.TIRED else 1
 
     # ---------------------------------------------------------- health, gold
 
@@ -278,8 +332,8 @@ class Trip(Journey):
     def worth(self, wins):
         """Gold for a find, with everything that makes the cave generous."""
         more = 1 + .5 * self.luck
-        more *= 1 + (BUFFS["purse"].values(self.ranks["purse"])[0] / 100 if "purse" in self.ranks else 0)
-        return round(win_gold(self.level) * SHARE * wins * more * PAY[self.length] * (2 if "hungry" in self.deals else 1))
+        more *= 1 + (self.of("purse") + 20 * self.kin("pockets", 2)) / 100
+        return round(win_gold(self.level) * SHARE * wins * more * PAY[self.length] * steps.pay(self.step) * (2 if "hungry" in self.deals else 1) * (2 if "rich" in self.rules else 1))
 
     def price(self, wins):
         return max(1, round(win_gold(self.level) * SHARE * wins))
@@ -287,14 +341,22 @@ class Trip(Journey):
     # ----------------------------------------------------------------- buffs
 
     def give(self, key):
-        """Add a buff. A second one of the same kind raises it to level II."""
-        self.ranks[key] = min(2, self.ranks.get(key, 0) + 1)
+        """Add a card. Another one of the same kind raises it by a level, and a fusion replaces its parts."""
+        if key in FUSIONS:
+            for part in FUSIONS[key].parts:
+                self.ranks.pop(part, None)
+            self.ranks[key] = 1
+        else:
+            self.ranks[key] = min(BEST, self.ranks.get(key, 0) + 1)
 
     def offer(self, player, reason, least=COMMON, take=1, extra=0):
         """Lay out buff cards. They wait in the file until some are taken."""
-        count = 3 + ("choice" in gems.owned(player)) + extra
-        cards = buffs.choices(self.rng("cards", reason, len(self.ranks), self.rerolls), self.ranks, count, self.luck, least)
-        self.pending = {"cards": cards, "take": min(take, len(cards))} if cards else {}
+        count = 3 + (not self.day and "choice" in gems.owned(player)) + extra + ("choice" in self.rules) - (self.step >= steps.SCARCE)
+        rng, luck = self.rng("cards", reason, sum(self.ranks.values()), self.rerolls), self.luck
+        if "lucky" in self.rules:
+            luck = min(1.0, luck + .6)
+        cards = buffs.offer(rng, self.ranks, min(5, count), luck, least, region=self.region.key)
+        self.pending = {"cards": cards, "take": min(take, len(cards)), "least": least} if cards else {}
 
     def take(self, key):
         """Take one of the cards that lie there."""
@@ -307,33 +369,48 @@ class Trip(Journey):
             self.pending = {}
 
     def pass_cards(self):
-        self.pending = {}
+        """Leave everything that lies there. Returns the gold for it."""
+        before, self.pending = self.gold, {}
+        self._earn(SKIPPED)
+        return self.gold - before
 
     def reroll(self, player):
         """Turn over new cards, once per trip."""
         if not self.rerolls or not self.pending:
             return False
         self.rerolls -= 1
-        least = min(BUFFS[key].rarity for key in self.pending["cards"])
+        least = self.pending.get("least", COMMON)
         self.offer(player, "again", least, self.pending["take"])
         return True
 
     def upgradable(self):
-        return [key for key, rank in self.ranks.items() if rank == 1]
+        return [key for key, rank in self.ranks.items() if key in BUFFS and rank < BEST]
+
+    @property
+    def loose(self):
+        """Buffs that can be melted, swapped or thrown into a well. Fusions stay."""
+        return [key for key in self.ranks if key in BUFFS]
 
     def upgrade(self, key):
-        if self.ranks.get(key) != 1:
+        if key not in self.upgradable():
             raise ValueError("Nothing to improve.")
-        self.ranks[key] = 2
+        self.ranks[key] += 1
 
     def melt(self, first, second):
         """Melt two buffs into one of the next rarity. Returns the new one."""
-        if first == second or not {first, second} <= set(self.ranks):
+        if first == second or not {first, second} <= set(self.loose):
             raise ValueError("Two different buffs are needed.")
         least = min(LEGENDARY, max(BUFFS[first].rarity, BUFFS[second].rarity) + 1)
         both = self.ranks.pop(first) + self.ranks.pop(second)
-        made = next(iter(buffs.choices(self.rng("melt", first, second), {*self.ranks, first, second}, 1, 1, least)))
-        self.ranks[made] = 2 if both == 4 else 1
+        made = next(iter(buffs.choices(self.rng("melt", first, second), self.ranks, 1, 1, least, region=self.region.key, fresh=True, without=(first, second))), None)
+        if made is None:
+            # Everything that rare is owned already, so one of those gets better.
+            made = next((key for key in self.upgradable() if BUFFS[key].rarity >= least), None)
+            if made is None:
+                raise ValueError("There is nothing better left.")
+            self.upgrade(made)
+            return made
+        self.ranks[made] = max(1, both // 2)
         return made
 
     def accept(self, key):
@@ -341,7 +418,7 @@ class Trip(Journey):
         self.deals.append(key)
         self.stir(15)
         if key == "print":
-            self.give(buffs.choices(self.rng("deal"), self.ranks, 1, 1, LEGENDARY)[0])
+            self.give((buffs.choices(self.rng("deal"), self.ranks, 1, 1, LEGENDARY, fresh=True) or buffs.choices(self.rng("deal"), self.ranks, 1, 1, LEGENDARY))[0])
         self.finish_room()
 
     def deal_offers(self):
@@ -353,7 +430,8 @@ class Trip(Journey):
 
     def sight(self):
         """The buffs as the next fight sees them."""
-        self.boons = buffs.Boons(self.ranks, self.deals, attack=self.attack, gold=self.gold / self.price(1), saved=self.saved, depth=self.depth, fights=self.fights)
+        self.boons = buffs.Boons(self.ranks, {*self.deals, *(f"day:{rule}" for rule in self.rules)}, attack=self.attack, gold=self.gold / self.price(1), saved=self.saved,
+                                 depth=self.depth, fights=self.fights, kind=self.room.kind)
         return self.boons
 
     def boss(self):
@@ -363,42 +441,74 @@ class Trip(Journey):
         rng = random.Random(f"{self.seed}|boss|{self.depth}")
         return rng.choice([name for name in BOSSES if name not in self.beaten[-3:]])
 
+    def second_boss(self):
+        """Who comes after the boss of the last floor, or an empty string."""
+        if self.step < steps.DOUBLE or self.depth != self.length:
+            return ""
+        first = self.boss()
+        return random.Random(f"{self.seed}|second|{self.depth}").choice([name for name in BOSSES if name != first])
+
     def foes(self, factory, difficulty=1):
         """Whoever waits in this room. Returns the leader, whose fight holds everyone."""
         from Scripts import encounters as rules
         from Scripts.Classes.fight import fight_of
 
         rng, kind = self.rng("foes"), self.room.kind
-        deep = self.depth - 1
+        deep, land, second = self.depth - 1, self.region, None
         if kind == "boss":
             leader = rules._foe(rules.boss_row(self.boss()), self.level, factory, difficulty)
             health, attack, pay = rules.BOSS_STRENGTH[leader.name] + (3,)
+            if self.second_boss():
+                second = rules._foe(rules.boss_row(self.second_boss()), self.level, factory, difficulty)
         else:
             index = rng.choices(range(7), (30, 26, 22, 0, 8 + 4 * deep, 8 + 4 * deep, 0))[0]
             gang = kind == "combat" and rng.random() < .3 + .25 * self.luck
             condition = rng.choice(tuple(rules.CONDITIONS)) if rng.random() < .3 else "Clear skies"
-            leader = (rules.scaled_gang if gang else rules.scaled_enemy)(index, self.level, factory, difficulty, 0, condition)
+            if land.foes and kind == "combat" and rng.random() < LOCALS:
+                names = land.foes if gang else (rng.choice(land.foes),)
+                leader = rules.scaled_locals(names, self.level, factory, difficulty, condition, land.crew)
+            else:
+                leader = (rules.scaled_gang if gang else rules.scaled_enemy)(index, self.level, factory, difficulty, 0, condition)
             health, attack, pay = (1.15, 1.08, 1.8) if kind == "elite" else (.8, .92, 1)
         awake = 1 + .4 * self.luck
         grown = 1 + KEEP_UP * (self.level / 100) ** 3
         health *= HEALTH * (1 + DEEPER * deep) * awake * (1.25 if "heavy" in self.deals else 1) * (1.15 if "sharp" in self.deals else 1)
         attack *= ATTACK * (1 + DEEPER * .7 * deep) * awake * grown
-        odd = kind == "combat" and deep and self.edition > 1 and rng.random() < ODD + ODDER * deep
+        health *= 1.2 if self.step >= steps.TOUGH else 1
+        attack *= 1.08 if self.step >= steps.ROUGH else 1
+        quick = min(1.35, 1 + QUICKER * deep) * (1.06 if self.step >= steps.HASTY else 1) * (1.1 if "swift" in self.rules else 1)
+        health *= 1.25 if "huge" in self.rules else 1
+        attack *= 1.15 if "angry" in self.rules else 1
+        odd = kind == "combat" and (deep and self.edition > 1 and rng.random() < ODD + ODDER * deep or "odd" in self.rules)
         if fight_of(leader).together:
             # They strike in a row, and nobody rests between two rooms.
             attack *= DRILLED
-        twist = rng.choice(tuple(TWISTS)) if kind == "elite" or odd else ""
-        if kind != "combat" and "invoice" in self.ranks:
-            pay *= 1 + BUFFS["invoice"].values(self.ranks["invoice"])[0] / 100
-        for foe in fight_of(leader).foes:
-            foe.max_hp = foe.hp = max(1, round(foe.hp * health * (1.3 if twist == "Huge" else 1)))
-            foe.attack = round(foe.attack * attack * (1.15 if twist == "Angry" else 1), 2)
-            foe.speed = round(foe.speed * min(1.35, 1 + QUICKER * deep) * (1.2 if twist == "Swift" else 1), 1)
-            foe.defense = min(60, foe.defense + round(HARDER * deep) + (10 if twist == "Stony" else 0))
+        twists = [rng.choice(tuple(TWISTS))] if kind == "elite" or odd else []
+        if kind == "elite" and self.step >= steps.TRAITS:
+            twists.append(rng.choice([name for name in TWISTS if name not in twists]))
+        if kind != "combat":
+            pay *= 1 + self.of("invoice") / 100
+        if second is not None:
+            strong = rules.BOSS_STRENGTH[second.name]
+            second.hp, second.attack = second.hp * strong[0] / rules.BOSS_STRENGTH[leader.name][0], second.attack * strong[1] / rules.BOSS_STRENGTH[leader.name][1]
+        for foe in (*fight_of(leader).foes, *([second] if second is not None else ())):
+            foe.max_hp = foe.hp = max(1, round(foe.hp * health * (1.3 if "Huge" in twists else 1)))
+            foe.attack = round(foe.attack * attack * (1.15 if "Angry" in twists else 1), 2)
+            foe.speed = round(foe.speed * quick * (1.2 if "Swift" in twists else 1), 1)
+            foe.defense = min(60, foe.defense + round(HARDER * deep) + (10 if "Stony" in twists else 0) + (10 if "stony" in self.rules else 0))
+            foe.turning = .65 if self.step >= steps.EARLY else .5
             foe.gold_reward = 0 if "print" in self.deals else round(foe.gold_reward * pay * (self.worth(1) / win_gold(self.level)))
             foe.xp_reward = max(1, round(foe.xp_reward * SHARE * (1 if kind == "combat" else 1.6)))
-        if twist:
-            leader.title = f"{twist} {leader.name}"
+        if twists:
+            leader.title = " ".join((*twists, leader.name))
+        fight = getattr(leader, "fight", None)
+        if fight is None and (land.key != regions.TUNNELS or second is not None):
+            from Scripts.Classes.fight import Fight
+            fight = Fight([leader])
+        if land.key != regions.TUNNELS:
+            fight.ground = regions.Ground(land.key)
+        if second is not None:
+            fight.waiting.append(second)
         return leader
 
     # ------------------------------------------------- what a battle asks
@@ -423,13 +533,22 @@ class Trip(Journey):
         self.potions -= 1
 
     def begin(self, player, fight):
-        from Scripts.Classes.duel import CHARGE
-
         player.boons.dress(player)
         player.hp = max(1, round(player.total_hp * self.health))
-        player.boons.open(player, player.duel_state, CHARGE)
+        player.boons.open(player, player.duel_state, fight.foes)
         if self.energy:
-            player.duel_state.ultimate = CHARGE
+            player.duel_state.ultimate = player.duel_state.full
+
+    def bribe_price(self):
+        price = self.price(1)
+        return price if self.boons and self.boons.fused("bribery") and not self.boons.bribed and self.room.kind != "boss" and self.gold >= price else None
+
+    def bribe(self, player, foe):
+        price = self.bribe_price()
+        if price is not None:
+            self.gold -= price
+            self.boons.bribed = True
+        return price
 
     def fall(self):
         # Half of the gold and one find stay below. Everything else comes home.
@@ -458,13 +577,15 @@ class Trip(Journey):
     @property
     def potion_power(self):
         """What a potion heals here, compared to one at home."""
-        return 1 + (BUFFS["second"].values(self.ranks["second"])[0] / 100 if "second" in self.ranks else 0)
+        return (1 + self.of("second") / 100) * (.5 if "thirst" in self.rules else 1)
 
     def drink(self, percent):
         """Drink a potion outside of a fight. Returns the percent gained, or None."""
         if not self.usable_potions or self.health >= 1:
             return None
         self.potions -= 1
+        if self.best("second"):
+            self.poison = 0
         return self.heal(percent * self.potion_power)
 
     def count_losses(self):
@@ -482,8 +603,10 @@ class Trip(Journey):
         self.gold += max(0, int(gold))
         self.fights += 1
         self.energy = False
+        self.last_pay = max(0, int(gold))
         if self.boons:
             self.saved = self.boons.saved
+            self.gold += self.worth(self.boons.found) if self.boons.found else 0
         self.boons = None
         self.finish_room()
         return kind
@@ -492,26 +615,48 @@ class Trip(Journey):
         """What follows a won fight, before anything is shown. share is the health that is left."""
         kind = self.room.kind
         self.health = max(.01, min(1.0, share))
-        if "bandage" in self.ranks:
-            self.heal(BUFFS["bandage"].values(self.ranks["bandage"])[0])
+        if self.of("tip") and share > .5:
+            self.gold += round(self.last_pay * self.of("tip") / 100)
+            self.heal(4 * self.best("tip"))
+        self.heal(self.of("bandage") + 3 * self.kin("kitchen", 2) + 6 * ("kind" in self.rules) + (self.of("soup") if self.best("soup") else 0))
+        if self.best("bandage"):
+            self.poison = 0
         self.level = int(player.level)
-        if "snack" in self.ranks:
+        if self.of("snack"):
             self.snack += 1
-            if self.snack >= BUFFS["snack"].values(self.ranks["snack"])[0]:
+            if self.snack >= self.of("snack"):
                 self.snack, self.potions = 0, self.potions + 1
         if kind == "elite":
             self.gear.append(self.find(player, "elite"))
         if kind == "boss":
             name = self.boss()
-            self.beaten.append(name)
-            self.gems += GEMS[self.length] if self.depth == self.length else DEEPER_GEMS
+            second = self.second_boss()
+            self.beaten += [name, second] if second else [name]
+            self.gems += (GEMS[self.length] + steps.gems(self.step) if self.depth == self.length else DEEPER_GEMS) + self.best("invoice")
+            if self.depth == self.length:
+                self._reached(player)
             trophy = gems.trophy_of(name)
             if self.rng("trophy").random() < .25 + .15 * self.luck:
                 category, parts = gems.trophy_parts(trophy, self.level)
                 self.gear.append([category, list(parts)])
             else:
                 self.gear.append(self.find(player, "boss"))
-        self.offer(player, "won", RARE if kind != "combat" else COMMON, take=2 if "heavy" in self.deals else 1, extra="heavy" in self.deals)
+        strong = kind != "combat"
+        take = 1 + (strong and self.edition > 2) + ("heavy" in self.deals)
+        self.offer(player, "won", RARE if strong else COMMON, take=take, extra=take - 1)
+
+    def _reached(self, player):
+        """The boss of the last floor fell: the next step opens, and a trip of the day pays."""
+        feats = dict(getattr(player, "feats", None) or {})
+        if self.day:
+            if feats.get("today_won") != self.day:
+                feats["today_won"] = self.day
+                self.gems += today.GEMS
+        elif self.length > 1 and self.step == steps.unlocked(player) < steps.HIGHEST:
+            feats["cave_step"] = self.step + 1
+        if not self.day and self.step:
+            feats["cave_step_won"] = max(feats.get("cave_step_won", 0), self.step)
+        player.feats = feats
 
     def find(self, player, reason):
         """Equipment that suits the player. An awake cave has better things."""
@@ -534,7 +679,7 @@ class Trip(Journey):
 
     def slide(self):
         """How likely the hoard slides at the next handful, in percent."""
-        return round(100 * min(.9, SLIDE + STEEPER * self.taken))
+        return round(100 * min(.9, SLIDE + STEEPER * self.taken) / (2 if self.best("purse") else 1))
 
     def gathered(self):
         """What the handfuls from this hoard were worth so far."""
@@ -613,20 +758,30 @@ class Trip(Journey):
 
     def rest(self, player):
         """Heal at a Respite. Returns the percent gained."""
-        gained = self.heal((50 if "respite" in gems.owned(player) else 35) / (2 if "norest" in self.deals else 1))
+        gained = self.heal(self.comfort(player))
         self.poison = 0
         self.finish_room()
         return gained
+
+    def comfort(self, player):
+        """Percent of health a Respite restores."""
+        return round((50 if not self.day and "respite" in gems.owned(player) else 35) / (2 if "norest" in self.deals else 1) / (2 if "sleepless" in self.rules else 1) * self.tired)
 
     def store(self, player):
         """The goods of the Store on this floor, always the same until bought."""
         if self.wares.get("cell") != self.here:
             rng = self.rng("store")
-            cheaper = (.8 if "store" in gems.owned(player) else 1) * (1 - (BUFFS["card"].values(self.ranks["card"])[0] / 100 if "card" in self.ranks else 0))
-            goods = [{"kind": "buff", "what": key, "wins": STORE[BUFFS[key].rarity]} for key in buffs.choices(rng, self.ranks, 3, self.luck)]
-            goods += [{"kind": "potion", "wins": .8}, {"kind": "soup", "wins": .9}, {"kind": "gear", "what": self.find(player, "store"), "wins": 2.5}]
+            cheaper = (.8 if not self.day and "store" in gems.owned(player) else 1) * (1 - self.of("card") / 100)
+            cheaper *= (1.3 if self.step >= steps.DEAR else 1) * (2 if "dear" in self.rules else 1)
+            found = [key for key in buffs.offer(rng, self.ranks, 7, self.luck, region=self.region.key) if key in BUFFS]
+            goods = [{"kind": "buff", "what": key, "wins": STORE[BUFFS[key].rarity]} for key in found[:3]]
+            goods += [{"kind": "potion", "wins": .4 if "happy" in self.ranks else .8}, {"kind": "soup", "wins": .9}, {"kind": "gear", "what": self.find(player, "store"), "wins": 2.5}]
+            if self.kin("pockets", 4):
+                goods += [{"kind": "buff", "what": key, "wins": STORE[BUFFS[key].rarity]} for key in found[3:5]]
             for ware in goods:
                 ware.update(price=max(1, round(self.price(ware.pop("wins")) * cheaper * rng.uniform(.92, 1.08))), sold=False)
+            if self.best("card"):
+                next(ware for ware in goods if ware["kind"] == "potion")["price"] = 0
             if self._trick("price"):
                 rng.choice(goods[:3]).update(price=self.gold + 1)
             self.wares = {"cell": list(self.here), "goods": goods}
@@ -674,14 +829,17 @@ class Trip(Journey):
 
     def event(self):
         """The Occurrence of this room. None repeats before all were seen."""
+        rng, near = self.rng("event"), [key for key in occurrences.local(self.region.key) if key not in self.seen]
+        if near and rng.random() < .5:
+            return occurrences.EVENTS[rng.choice(near)]
         fresh = [key for key in occurrences.FOUND if key not in self.seen] or list(occurrences.FOUND)
-        return occurrences.EVENTS[self.rng("event").choice(fresh)]
+        return occurrences.EVENTS[rng.choice(fresh)]
 
     def refusal(self, option):
         """Why an answer cannot be given, or an empty string."""
         if option.price and self.gold < self.price(option.price):
             return f"You need {self.price(option.price):,} gold."
-        return "You have no buffs yet." if option.buff and not self.ranks else ""
+        return "You have no buffs yet." if option.buff and not self.loose else ""
 
     def answer(self, player, event, index):
         """Give an answer. Returns (words, notes, the key of a following page or '')."""
@@ -700,8 +858,8 @@ class Trip(Journey):
                 page = step[1]
             else:
                 notes += self.apply(player, step, rng)
-        if event.key in occurrences.FOUND:
-            if set(self.seen) >= set(occurrences.FOUND):
+        if event.key in occurrences.FOUND or event.region:
+            if set(self.seen) >= set(occurrences.FOUND) and not event.region:
                 self.seen.clear()
             self.seen.append(event.key)
         if not page:
@@ -751,27 +909,31 @@ class Trip(Journey):
             self.gear.append(self.find(player, "event"))
             return [f"Found: {self.gear[-1][1][2]}"]
         elif kind == "buff":
-            found = buffs.choices(rng, self.ranks, 1, 0, amount)
+            found = buffs.choices(rng, self.ranks, 1, 0, amount, region=self.region.key)
             found = [key for key in found if BUFFS[key].rarity == amount] or found
             if found:
                 self.give(found[0])
-                return [f"New buff: {BUFFS[found[0]].name}"]
+                return [f"New buff: {self.called(found[0])}"]
         elif kind == "improve":
             chosen = rng.sample(self.upgradable(), min(amount, len(self.upgradable())))
             for key in chosen:
                 self.upgrade(key)
-            return [f"{BUFFS[key].name} II" for key in chosen] or [self._earn(1)]
+            return [self.called(key) for key in chosen] or [self._earn(1)]
         elif kind in ("swap", "trade"):
-            old = rng.choice(sorted(self.ranks))
+            old = rng.choice(sorted(self.loose))
             rank = self.ranks.pop(old)
             notes = [f"Gone: {BUFFS[old].name}"]
             if amount >= 0:
-                new = buffs.choices(rng, {*self.ranks, old}, 1, 0, min(LEGENDARY, BUFFS[old].rarity + amount))
+                new = buffs.choices(rng, self.ranks, 1, 0, min(LEGENDARY, BUFFS[old].rarity + amount), region=self.region.key, fresh=True, without=(old,))
                 if new:
                     self.ranks[new[0]] = rank
-                    notes.append(f"New buff: {BUFFS[new[0]].name}{' II' if rank > 1 else ''}")
+                    notes.append(f"New buff: {self.called(new[0])}")
             return notes
         return []
+
+    def called(self, key):
+        """The name of a card with its level."""
+        return CARDS[key].name + LEVELS[self.ranks.get(key, 1)]
 
     # --------------------------------------------------------------- the end
 
@@ -803,7 +965,11 @@ class Trip(Journey):
                 player.healing_potions += max(0, self.potions - self.brought)
                 api.record_lifetime(player, battle_gold_earned=self.gold)
                 feats = dict(getattr(player, "feats", None) or {})
-                feats["cave_deepest"] = max(feats.get("cave_deepest", 0), self.depth)
+                if self.day:
+                    player.feats = feats
+                    feats = today.noted(player, self.day, self.depth, self.health if self.beaten and home else 0, bool(self.beaten))
+                else:
+                    feats["cave_deepest"] = max(feats.get("cave_deepest", 0), self.depth)
                 if home:
                     feats["cave_deals"] = max(feats.get("cave_deals", 0), len(self.deals))
                 player.feats = {name: count for name, count in feats.items() if count > 0}
@@ -821,6 +987,14 @@ class Trip(Journey):
                 path.write_text(content, encoding="utf-8")
             raise
         self.active = False
+
+
+def drop():
+    """Forget a trip that could not be started properly."""
+    try:
+        _path().unlink(missing_ok=True)
+    except OSError:
+        pass
 
 
 def paused():

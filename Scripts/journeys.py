@@ -35,6 +35,14 @@ class Journey:
     def use_potion(self, player):
         player.healing_potions -= 1
 
+    def bribe_price(self):
+        """What a foe would take to leave right now, or None."""
+        return None
+
+    def bribe(self, player, foe):
+        """Pay a foe to leave. Returns the price, or None when that is not possible."""
+        return None
+
     def sight(self):
         """Buffs that last for this fight, or None."""
         return None
@@ -48,6 +56,9 @@ class Journey:
 
     def turn(self, player):
         """The hero's turn begins."""
+
+    def hit(self, player, foe, damage):
+        """A foe has hurt the hero."""
 
     def step_out(self, player):
         """Leave a fight without losing it. Returns the next screen, or None when leaving is a defeat."""

@@ -11,6 +11,10 @@ class Line:
     who: str
     text: str
     bear: bool = False
+    # What the hero can answer: (words, reply of the same speaker).
+    answers: tuple = ()
+    # What happens on the stage with this line.
+    act: str = ""
 
 
 @dataclass(frozen=True)
@@ -20,13 +24,16 @@ class Chapter:
     lines: tuple
     # A feat that has to happen before this chapter begins.
     needs: str = ""
+    amount: int = 1
+    # Another stage than the usual one of this place.
+    scene: str = ""
 
 
-NAMES = {"surveyor": "The surveyor", "mossy": "Mossy", "smith": "The smith", "snag": "Snag", "bjorn": "Bjorn", "keeper": "The gravekeeper", "chief": "The Warchief", "knight": "The Black Knight"}
+NAMES = {"surveyor": "The surveyor", "mossy": "Mossy", "smith": "The smith", "snag": "Snag", "bjorn": "Bjorn", "keeper": "The gravekeeper", "chief": "The Warchief", "knight": "The Black Knight", "dragon": "The dragon", "elder": "The Elder"}
 
 
-def _says(who, text):
-    return Line(who, text)
+def _says(who, text, *answers, act=""):
+    return Line(who, text, answers=answers, act=act)
 
 
 def _bear(text):
@@ -163,6 +170,90 @@ CHAPTERS = (
         _says("knight", "There were."),
         _says("bjorn", "...I like this dragon."),
     ), "keep_wins"),
+    Chapter("Close the window", "Dragon Peak", (
+        _says("surveyor", "Shh. Whisper, please, {name}. It is asleep."),
+        _says("surveyor", "We built this station with rubber hammers. It took a while."),
+        _bear("My parents whispered, too. The bear had excellent hearing."),
+        _says("surveyor", "A little quieter, sir. Please."),
+        _bear("Those were their words exactly."),
+        _says("surveyor", "Every step up there makes noise. We wrote down how much. The meter is exact. We are very proud of the meter."),
+        _says("surveyor", "At a hundred, it wakes up. Nobody has measured what happens then. Not twice."),
+        _says("bjorn", "And this is the dragon with no bears left on its mountain?"),
+        _says("surveyor", "...So we hear."),
+        _says("bjorn", "I baked it a cake."),
+        _says("surveyor", "The bench is at the very top. So is the dragon. Go gently. And if you can reach the window, do close it."),
+        _bear("I will wait in the open, next to the food. No. Wait. We tried that."),
+    )),
+    Chapter("A good neighbour", "Dragon Peak", (
+        _says("dragon", "OH. IT WAS YOU. I FELT SOMETHING TICKLE. GOOD MORNING."),
+        _says("dragon", "I AM A LIGHT SLEEPER. THERE IS A DRAFT. DID ANYBODY CLOSE THE WINDOW?"),
+        _says("bjorn", "I did. Just now. It has a little hook."),
+        _says("dragon", "...NOBODY EVER DID THAT FOR ME."),
+        _says("dragon", "THE BENCH? A LOVELY BENCH. TOO SMALL. I LAY ON IT, AND ALSO ON EVERYTHING AROUND IT."),
+        _says("dragon", "THE ELDER ASKED FOR IT BACK. HE SENT A BIRD. IT WAS A VERY STRONG BIRD."),
+        _says("bjorn", "Excuse me. There used to be bears here."),
+        _says("dragon", "ONE BEAR. IT CAME FOR MY BREAKFAST. THEN IT WAS MY BREAKFAST."),
+        _bear("This bear. Did it smell of picnic?"),
+        _says("dragon", "NOW THAT YOU SAY IT. AND IT WORE A BLANKET. RED AND WHITE."),
+        _says("bjorn", "..."),
+        _says("dragon", "I KEPT IT. IT WARMS ONE TOE. DO YOU WANT IT BACK?"),
+        _says("bjorn", "No. Keep it. It looks warm."),
+        _bear("{name}. That was the bear. That was the whole bear."),
+        _says("dragon", "YOU LOOK LIKE SOMEBODY WHO NEEDS BREAKFAST. THE OTHER KIND."),
+        _says("bjorn", "I have been waiting for a train since spring. I think it was this one. I will stay for a bit."),
+        _says("bjorn", "I could build a house. At the foot of the path. A small one, with windows."),
+        _says("dragon", "WINDOWS THAT CLOSE?"),
+        _says("bjorn", "Every single one."),
+        _says("dragon", "THE RUINS ARE BEHIND MY MOUNTAIN, {name}. GREET THE OLD ONE. SPEAK SLOWLY."),
+    ), "dragon_wins", scene="Nest"),
+    Chapter("The first bench", "Elder Ruins", (
+        _says("elder", "Ah. {name}. You are early. Or I am late. It is usually one of the two."),
+        _says("elder", "I know who you are. The trees talk. The dragon shouts. And a bird brought me a bench."),
+        _says("elder", "I will not keep it from you. I would only like to see you think first."),
+        _says("elder", "Everybody who came for it ran, or fought, or rhymed. Nobody stopped to look at anything."),
+        _says("elder", "So I built machines worth looking at. They are old, and easily confused by haste. We have that in common."),
+        _says("elder", "Turn something. Look. Turn something else. There is no clock in this room. It got bored and left."),
+        _says("elder", "Come back to me when five of them hum again. I will be here. That is rather the problem."),
+    )),
+    Chapter("Everybody sat down once", "Elder Ruins", (
+        _says("elder", "Five of them hum. I had forgotten the tune. Thank you, {name}."),
+        _says("elder", "You came a long way for it. Tell me, what do you think it is?",
+              ("A bench.", "Correct. You would be surprised how few people get that right."),
+              ("Something magic.", "The knight thought so, too. He wept on it for an evening. It was only a bench. That was why."),
+              ("Stolen property.", "Four times, and once by wheelbarrow. It never seemed to mind.")),
+        _says("elder", "It is the oldest thing in the land. I made it when the world was new, and there was nowhere to sit."),
+        _says("elder", "Everybody who had it sat down once, felt better, and passed it on. Now why would they do that?",
+              ("Because they felt better.", "Yes. That is all it does. It is very hard to improve."),
+              ("Because it creaks.", "It does. It is old, and it says so. I find that brave."),
+              ("Because they lost a bet.", "That, too. Orcs are terrible at bets.")),
+        _says("elder", "I have sat on this floor for four thousand years. It is a hard floor. The bench was always somewhere else."),
+        _says("elder", "Yesterday I sat on it. For one minute. It creaked, and I felt better. So now it is my turn to pass it on."),
+        _says("elder", "A bench belongs where people come past. Will you do one thing for me when it is home?",
+              ("Of course.", "You did not ask what it is. I like that. It is also how one gets into trouble."),
+              ("Is it another machine?", "No. Well. A very simple one. It has no moving parts, if you do it right."),
+              ("Will it take long?", "As long as you like. That is the whole trick.")),
+        _says("elder", "Sit down on it, {name}. And do not save anybody for a moment."),
+        _says("elder", "It is too heavy for one. I sent word to some friends of yours. They are already arguing about who holds which leg."),
+    ), "machines", 5),
+    Chapter("Sit down, {name}", "Newfair", (
+        _says("smith", "{name}! There is a crowd coming up the hill, and they are carrying... no. It can't be."),
+        _says("mossy", "Excuse us. Mind the flowers. Oh dear. Those were the flowers.", act="bench"),
+        _says("snag", "Left! My left! Now write this down: goblins BROUGHT something. It has never happened before."),
+        _says("keeper", "I have my shovel here, in case the dents need work. They do not. It fits perfectly."),
+        _says("chief", "We took turns carrying it. We also took turns dropping it. The creak is still in there. I checked. Twice."),
+        _says("knight", "I held one leg, I held it high, I wept a bit, and so did I. ...It was a very long way."),
+        _says("dragon", "I LIT THE WAY. I AM SORRY ABOUT THE HEDGE."),
+        _says("smith", "It has scratches, a burn, and it smells of soup. It never looked better."),
+        _says("smith", "I have not sat down since you left, {name}. It did not seem right."),
+        _says("chief", "Then SIT, small smith! SIT!"),
+        _says("smith", "...Ahhh.", act="sit"),
+        _says("smith", "That. That is what was missing. It was exactly this."),
+        _says("keeper", "How peaceful. And nobody had to be buried."),
+        _says("mossy", "Will you all come and visit me? There is soup. The orcs taught me."),
+        _says("smith", "Up you get, old knees. That will do for today.", act="rise"),
+        _says("smith", "You walked the whole way for this. It is your turn."),
+        _says("snag", "Go on. Sit down, {name}."),
+    ), scene="Homecoming"),
 )
 BEARS = sum(line.bear for chapter in CHAPTERS for line in chapter.lines)
 
@@ -177,14 +268,51 @@ def waiting(player, place):
     index = reached(player)
     if index >= len(CHAPTERS) or CHAPTERS[index].place != place:
         return None
-    needs = CHAPTERS[index].needs
-    return CHAPTERS[index] if not needs or (getattr(player, "feats", None) or {}).get(needs) else None
+    chapter = CHAPTERS[index]
+    return chapter if not chapter.needs or (getattr(player, "feats", None) or {}).get(chapter.needs, 0) >= chapter.amount else None
+
+
+def over(player):
+    """Whether the bench is back in Newfair."""
+    return reached(player) >= len(CHAPTERS)
 
 
 def next_place(player):
     """Where the story goes on, or None when there is nothing more yet."""
     index = reached(player)
     return CHAPTERS[index].place if index < len(CHAPTERS) else None
+
+
+# What the two neighbours say when somebody knocks, one line after the other.
+NEIGHBOURS = (
+    "Bjorn: “Mind the step. The step is also new. The house is mostly steps.”", "The dragon, from above: “IS IT THE POST?”",
+    "Bjorn: “We play cards on Thursdays. It wins. It also eats the cards.”", "The dragon: “HE SNORES. I HAVE NEVER BEEN SO HAPPY.”",
+    "Bjorn: “I built the chimney first. Then I needed something to put under it.”", "The dragon: “HE CLOSED THE WINDOW. NOBODY EVER CLOSED THE WINDOW.”",
+    "Bjorn: “It lights the stove from up there. We have replaced the roof only twice.”", "The dragon: “TELL HIM THE SOUP IS READY. HE WILL HEAR IT FROM YOU.”",
+    "Bjorn: “I knitted it a second sock. Two more, and one foot is done.”", "The dragon: “I SLEPT FOR A HUNDRED YEARS. NOW THERE IS BREAKFAST.”",
+    "Bjorn: “The surveyors say the house leans. I say the mountain does.”", "The dragon: “WE ARE READING A BOOK TOGETHER. I TURN THE PAGES. THERE ARE FEWER PAGES NOW.”",
+    "Bjorn: “Every evening it asks how my day was. I tell it. That takes a minute.”", "The dragon: “HE WAVED AT A GOAT TODAY. HE IS DOING WELL.”",
+    "Bjorn: “There is always tea. It is always very hot.”", "The dragon: “COME BY AGAIN. QUIETLY. OR NOT. WE ARE UP ANYWAY.”",
+)
+HOME_CHAPTER = 11  # Bjorn has moved in once this chapter is over
+
+
+def moved_in(player):
+    return (getattr(player, "feats", None) or {}).get("story", 0) >= HOME_CHAPTER
+
+
+def neighbour(player):
+    """The next thing one of the neighbours says. Saving it may fail; then it is said again."""
+    from Scripts.achievements import record_feat
+
+    line = NEIGHBOURS[(getattr(player, "feats", None) or {}).get("knocks", 0) % len(NEIGHBOURS)]
+    before = player.feats
+    try:
+        record_feat(player, knocks=1)
+        player.save()
+    except OSError:
+        player.feats = before
+    return line
 
 
 def finish(player, chapter, heard):

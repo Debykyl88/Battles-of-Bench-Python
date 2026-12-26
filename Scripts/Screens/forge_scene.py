@@ -18,7 +18,7 @@ WHITE, EMBER, HOT = (255, 255, 255), (255, 150, 70), (255, 236, 176)
 RED = (232, 96, 96)
 CENTER, FLOOR = 63, 62
 PAPER = (16, 17, 22)  # Close to the terminal background, so fades leave no black boxes.
-RARITY = {"08": (226, 230, 238), "02": (70, 198, 107), "03": (122, 195, 230), "0d": (214, 138, 230), "0e": (240, 232, 158)}
+RARITY = {"08": (226, 230, 238), "02": (70, 198, 107), "03": (122, 195, 230), "0d": (214, 138, 230), "0e": (240, 232, 158), "0f": (255, 143, 116)}
 WORDS = {"Weapons": ("weapons", "weapon"), "Bodywear": ("armor", "armor piece"), "Helmets": ("helmets", "helmet"), "Fragments": ("fragments", "fragment")}
 ANVIL = bake((
     "..tttttttttttttttttttt..", "hhtttttttttttttttttttttt", ".hhhsssssssssssssssssss.", "...hhsssssssssssssssd...",

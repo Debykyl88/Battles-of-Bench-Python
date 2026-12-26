@@ -122,7 +122,7 @@ ITEM_FIELDS = {
 }
 ITEM_FIELD_DESCRIPTIONS = {
     "type_raw": "Saved item type code.",
-    "rarity": "Rarity code, e.g. 08, 02, 03, 0d or 0e.",
+    "rarity": "Rarity code, e.g. 08, 02, 03, 0d, 0e or 0f.",
     "name": "Display name; quote names containing spaces.",
     "level": "Item level, within this item's level limit.",
     "atk": "Base attack before level growth.",
@@ -706,8 +706,8 @@ def analyze_tool_command(result, player):
                         raise ValueError("Item text cannot be empty or contain ;; or control characters.")
                     if field in limits and not limits[field][0] <= value <= limits[field][1]:
                         raise ValueError(f"{field} must be {limits[field][0]}–{limits[field][1]}.")
-                    if field == "rarity" and value not in ("08", "02", "03", "0d", "0e", "07", "0b", "0c"):
-                        raise ValueError("Use a rarity code: 08, 02, 03, 0d or 0e.")
+                    if field == "rarity" and value not in ("08", "02", "03", "0d", "0e", "0f", "07", "0b", "0c"):
+                        raise ValueError("Use a rarity code: 08, 02, 03, 0d, 0e or 0f.")
                     if field == "set_name" and value not in api.FRAGMENT_SETS:
                         raise ValueError("Unknown fragment set.")
                     if field == "main_stat" and value not in api.FRAGMENT_MAIN_STATS:
@@ -1049,7 +1049,7 @@ def tool_command_suggestions(text, cursor):
                 field = args[0].lower()
                 value_options[str(getattr(obj, field))] = "Current value"
                 if field == "rarity":
-                    for value in ("08", "02", "03", "0d", "0e"):
+                    for value in ("08", "02", "03", "0d", "0e", "0f"):
                         value_options[value] = "Rarity code"
                 elif field == "set_name":
                     for name in api.FRAGMENT_SETS:

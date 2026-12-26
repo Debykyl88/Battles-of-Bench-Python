@@ -2,6 +2,7 @@
 from functools import lru_cache
 import math
 import random
+from textwrap import wrap
 
 from Scripts.Screens.armoury import gear_sprite
 from Scripts.Screens.battle_motion import burst, ring
@@ -31,6 +32,7 @@ GROWN, SET, NEXT, SHOWN, BLEND = .55, .75, 1.2, 2.0, .25
 SUBSTAT_SOCKETS = ((-15, 5), (15, 5), (0, 10))
 CRYSTAL = ("..w..", ".wLl.", "wLLld", "wLLld", ".Lld.", ".Lld.", "..d..")
 FROST = (176, 206, 255)
+AWAKE = (255, 92, 70)  # an awakening, and everything it left behind
 
 
 def _gear(pixels, category, tint, y, item=None, **look):
@@ -265,7 +267,7 @@ def substat_name(canvas, substats, new, r):
         canvas.put(row, col, substat[2], mix(under, mix(substat[0], WHITE, .25), shown), True)
 
 
-def refine_scene(category, tint, stage, clock, t=None, item=None):
+def refine_scene(category, tint, stage, clock, t=None, item=None, red=False):
     """Magic dust gathers into a crystal that locks onto the weapon.
 
     stage counts the crystals already earned, including the one being formed.
@@ -290,6 +292,13 @@ def refine_scene(category, tint, stage, clock, t=None, item=None):
     _gear(scene, category, tint, lift, item, flash=max(.35 * charge, .9 * flash), flash_color=(240, 226, 255))
     _motes(scene, clock)
     if not moving:
+        if red:
+            # Something in there wants to get out.
+            beat = max(0, math.sin(clock * 2.1)) ** 3
+            scene.disc(MIDDLE, lift, 15 + 3 * beat, AWAKE, .2 + .24 * beat, soft=True)
+            for index in range(12):
+                life = (clock * (.24 + index % 3 * .05) + index * .19) % 1
+                scene.dot(MIDDLE + math.sin(index * 2.1 + life * 3) * (5 + 13 * life), lift + 7 - life * 24, mix((255, 210, 160), AWAKE, life), math.sin(math.pi * life))
         return scene
 
     dx, dy = SOCKETS[settled]
@@ -511,11 +520,39 @@ def upgrade_words(canvas, item, facts, clock, hovered, hidden=0):
     _footer(canvas, facts["back"], "← Back to your " + WORDS[facts["category"]][0], hovered)
 
 
+def _awaken_words(canvas, item, facts, clock, hovered):
+    """A finished weapon: what waking it up costs and gives, or what it gained."""
+    left, right = LEFT[0] + 2, LEFT[1] - 2
+    red, awaken = mix(AWAKE, WHITE, .25), facts.get("awaken")
+    _name(canvas, item, facts["tint"])
+    if awaken is None:
+        effect = facts["awake"]
+        canvas.center_spans(LEVEL_ROW, left, right, [("Fully refined and awake", red, True)])
+        canvas.center_spans(STEP_ROW + 1, left, right, [(f"{effect.icon} {effect.name}", red, True)])
+        for row, line in enumerate(wrap(effect.text, right - left - 4), STAT_ROW):
+            canvas.center_spans(row, left, right, [(line, INK)])
+        _choices(canvas, ("✓", "Awakened"), f"Upgrade all {WORDS[facts['category']][0]}", False, hovered, clock, red)
+    else:
+        canvas.center_spans(LEVEL_ROW, left, right, [("Fully refined. ", VIOLET), ("Ready to awaken", red, True)])
+        canvas.center_spans(STEP_ROW, left, right, [("One new effect of your choice, and it becomes ", MUTED), (awaken["rarity"], red, True)])
+        _stats(canvas, facts["gains"], red)
+        parts = [("Paid. Three cards are waiting for you.", red, True)] if awaken["waiting"] else [("Cost ", MUTED)]
+        for index, (words, enough) in enumerate(() if awaken["waiting"] else awaken["price"]):
+            parts += [("  ·  ", EDGE)] * bool(index) + [(words, INK if enough else ROSE, True)]
+        canvas.center_spans(COST_ROW, left, right, parts)
+        _note(canvas, facts)
+        _choices(canvas, (facts["confirm"], "Choose its effect" if awaken["waiting"] else "Awaken"), f"Upgrade all {WORDS[facts['category']][0]}",
+                 awaken["waiting"] or all(enough for _, enough in awaken["price"]), hovered, clock, red)
+    _footer(canvas, facts["back"], "← Back to your " + WORDS[facts["category"]][0], hovered)
+
+
 def refine_words(canvas, item, facts, clock, hovered):
     """The same lines as an upgrade. Crystals on the track take the place of levels."""
     left, right = LEFT
     stage, top = facts["stage"], facts["maximum"]
     done = stage >= top
+    if done and ("awaken" in facts or "awake" in facts):
+        return _awaken_words(canvas, item, facts, clock, hovered)
     _name(canvas, item, facts["tint"])
     canvas.center_spans(LEVEL_ROW, left + 2, right - 2, [("Fully refined", VIOLET, True)] if done else [
         ("Refinement ", MUTED), (str(stage), INK, True), (" → ", EDGE), (str(stage + 1), VIOLET, True), (f" of {top}", MUTED)])

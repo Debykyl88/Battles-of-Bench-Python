@@ -125,6 +125,7 @@ def glyphs(text):
     return tuple(result)
 
 
+@lru_cache(maxsize=4096)
 def text_width(text):
     return sum(size for _, size in glyphs(text))
 
@@ -366,7 +367,8 @@ def settled(canvas, shown, exact=()):
 
 class Stage:
     """Owns what the terminal currently shows for one animated screen."""
-    def __init__(self):
+    def __init__(self, *, popups=True):
+        self.popups = popups
         self.shown = None
         # None means standard output.
         self.stream = None
@@ -412,7 +414,8 @@ class Stage:
         from Scripts.Screens import award_popup
 
         now = time.monotonic()
-        canvas = award_popup.over(canvas)
+        if self.popups:
+            canvas = award_popup.over(canvas)
         if high_contrast():
             from Scripts.Screens.legibility import legible
 
@@ -470,7 +473,13 @@ class Pixels:
             if alpha >= 1:
                 row[first:last] = [color] * (last - first)
             else:
-                row[first:last] = [mix(under or (12, 13, 18), color, alpha) for under in row[first:last]]
+                # Neighbours often share a color, so each run is mixed once.
+                seen = shown = None
+                for col in range(first, last):
+                    under = row[col] or (12, 13, 18)
+                    if under is not seen:
+                        seen, shown = under, mix(under, color, alpha)
+                    row[col] = shown
 
     def line(self, x1, y1, x2, y2, color, alpha=1.0, thick=1):
         steps = max(1, round(max(abs(x2 - x1), abs(y2 - y1))))
@@ -483,6 +492,7 @@ class Pixels:
     def disc(self, x, y, radius, color, alpha=1.0, soft=False):
         x, y = int(x + .5), int(y + .5)
         rows, width, height = self.rows, self.width, self.height
+        red, green, blue = color
         for dy, line in _round(round(radius, 2)):
             if not 0 <= y + dy < height:
                 continue
@@ -493,10 +503,16 @@ class Pixels:
                 if first < last:
                     row[first:last] = [color] * (last - first)
                 continue
-            for col, near in enumerate(line, x - len(line) // 2):
-                strength = alpha * near if soft else alpha
-                if strength > .03 and 0 <= col < width:
-                    row[col] = color if strength >= 1 else mix(row[col] or (12, 13, 18), color, strength)
+            # mix() written out: glows touch thousands of pixels in every picture.
+            left = x - len(line) // 2
+            for col in range(max(0, left), min(width, left + len(line))):
+                strength = alpha * line[col - left] if soft else alpha
+                if strength > .03:
+                    if strength >= 1:
+                        row[col] = color
+                    else:
+                        a, b, c = row[col] or (12, 13, 18)
+                        row[col] = (int(a + (red - a) * strength + .5), int(b + (green - b) * strength + .5), int(c + (blue - c) * strength + .5))
 
     def sprite(self, sprite, x, y, *, flash=0.0, flash_color=(255, 255, 255), alpha=1.0, light=1.0):
         x, y = round(x), round(y)
@@ -700,6 +716,13 @@ def draw_title(canvas, row, col, text, color, *, clock=None, alpha=1.0, right=No
     return width
 
 
+def fade_title(pixels, row, col, text, color, alpha, right=None, shadow=(38, 40, 48)):
+    """The same title, blended into a full picture that is not on a canvas yet."""
+    if right is not None:
+        col += max(0, (right - col + 1 - lettering(text)[1]) // 2)
+    draw_shaded(pixels, col - 1, (row - 1) * 2, text, color, alpha=alpha, shadow=shadow)
+
+
 def gradient_bar(canvas, row, col, width, fraction, color, *, ghost=None, ghost_color=INK, empty=(38, 41, 50)):
     """A solid bar with eighth-cell precision and an optional trailing amount."""
     fraction, strong = clamp(fraction), high_contrast()
@@ -758,24 +781,46 @@ def lay(canvas, row, col, parts):
     if not 1 <= row <= HEIGHT:
         return col
     cells = canvas.rows[row - 1]
-    tones = [[tone for tone in (ink if glyph in "▀▄" and glyph else None, back) if tone] for glyph, ink, back, _ in cells]
     size = sum(text_width(part[0]) for part in parts)
+    # Only the cells below the words and next to them matter. Their colors stand in one
+    # list, and starts tells where each cell begins in it.
+    first, last = max(0, col - 6), min(WIDTH, col + size + 5)
+    colors, starts = [], [0] * (first + 1)
+    for glyph, ink, back, _ in cells[first:last]:
+        if ink and glyph and glyph in "▀▄":
+            colors.append(ink)
+        if back:
+            colors.append(back)
+        starts.append(len(colors))
+    starts += [len(colors)] * (WIDTH + 1 - len(starts))
+    brightness = {tone: _light(tone) for tone in colors}
+    level = brightness.__getitem__
     # One look at the whole line keeps every letter of a word in one color.
-    ground = sorted((tone for cell in tones[max(0, col - 1):max(0, col - 1 + size)] for tone in cell), key=_light)
+    ground = sorted(colors[starts[min(WIDTH, max(0, col - 1))]:starts[min(WIDTH, max(0, col - 1 + size))]], key=level)
     ground = ground[len(ground) // 2] if ground else None
+    shade = brightness[ground] if ground else 0
     for part in parts:
-        shown = readable(part[1], ground)
+        shown, bold = readable(part[1], ground), len(part) > 2 and part[2]
         for glyph, size in glyphs(part[0]):
             if glyph != " " and 1 <= col <= WIDTH:
-                near = sorted((tone for index in range(max(0, col - 5), min(WIDTH, col + 4)) for tone in tones[index]), key=_light)
+                near = colors[starts[max(0, col - 5)]:starts[min(WIDTH, col + 4)]]
+                near.sort(key=level)
                 middle = near[len(near) // 2] if near else None
-                own = tones[col - 1]
-                back = min(own, key=lambda tone: sum(abs(a - b) for a, b in zip(tone, middle))) if own else middle
-                if back and middle and sum(abs(a - b) for a, b in zip(back, middle)) > 90:
-                    back = middle
-                if back and ground and abs(_light(back) - _light(ground)) > .2:
+                own = colors[starts[col - 1]:starts[col]]
+                back = own[0] if own else middle
+                if back != middle or len(own) > 1:
+                    a, b, c = middle
+                    far = abs(back[0] - a) + abs(back[1] - b) + abs(back[2] - c)
+                    if len(own) > 1:
+                        r, g, h = own[1]
+                        other = abs(r - a) + abs(g - b) + abs(h - c)
+                        if other < far:
+                            back, far = own[1], other
+                    if far > 90:
+                        back = middle
+                if back and ground and abs(brightness[back] - shade) > .2:
                     back = mix(back, ground, .6)
-                canvas.put(row, col, glyph, shown, len(part) > 2 and part[2], back)
+                canvas.put(row, col, glyph, shown, bold, back)
             col += size
     return col
 

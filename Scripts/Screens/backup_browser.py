@@ -162,7 +162,7 @@ def draw_backup_pane(tab, entries, selected, preview, focus, count, pending, mes
     from Scripts.functions import bind, bold, clock_uses_12_hours, d, reset, rgb, setting, x7, x8, xf
     from Scripts.Settings.schema import CATEGORY_ICONS, CATEGORY_NAMES, SETTINGS_BY_ATTR
     from Scripts.Settings.key_labels import settings_key_text
-    from Scripts.Settings.screen import (draw_category_entry_hint, draw_selected_category, draw_settings_back,
+    from Scripts.Settings.screen import (way_back, draw_category_entry_hint, draw_selected_category, draw_settings_back,
                                         draw_settings_controls, draw_settings_description, draw_settings_title,
                                         setting_description)
 
@@ -205,7 +205,7 @@ def draw_backup_pane(tab, entries, selected, preview, focus, count, pending, mes
         back_hint = f"{bind.back.upper()}/Esc" if sidebar_focused else ""
         if setting.mouse_controls:
             back_hint = f"Click or {back_hint}" if back_hint else "Click"
-        draw_settings_back("Back to house", back_hint, accent)
+        draw_settings_back(way_back()[1], back_hint, accent)
 
         if tab == 0:
             actions = (
@@ -307,9 +307,8 @@ def browse_backups():
         PROJECT_ROOT, bind, d, game, read_terminal_input, menu_navigation_key, profiles, setting, settings_editor, sound,
     )
 
-    from Scripts.Screens.house import house
     from Scripts.Settings.schema import CATEGORY_SOUNDS
-    from Scripts.Settings.screen import open_settings_search, run_settings_action, settings_screen
+    from Scripts.Settings.screen import open_settings_search, run_settings_action, settings_screen, way_back
 
     category_scroll = d.settings_category_scroll
     sidebar_focused = d.settings_selection == "category"
@@ -416,7 +415,7 @@ def browse_backups():
             if isinstance(event, str):
                 pass
             elif clicked and back_button_contains(x, y):
-                game.goto = house
+                game.goto = way_back()[0]
                 return
             elif clicked and (category := category_index_at(x, y, offset=category_scroll)) is not None:
                 d.settings_category = category + 1
@@ -510,7 +509,7 @@ def browse_backups():
                 if pending:
                     pending, message = None, ""
                 elif sidebar_focused:
-                    game.goto = house
+                    game.goto = way_back()[0]
                     return
                 else:
                     sidebar_focused = True

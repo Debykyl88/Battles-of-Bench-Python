@@ -256,15 +256,188 @@ DOOR = (".ddddddd.", "dDDdDDdDD", "dDDdDDdDD", "sssssssss", "dDDdDDdDD", "dDDdDD
 LADLE = ("ss......", "sss.....", ".hh.....", "..hh....", "...hh...")
 POT = (".eEeeEe..", "ssssssss.", "sSSSSSSs.", "sSSSSSSs.", ".ssssss..")
 SHAKO = ("...yyyy...", "...wwww...", "..rRRRRr..", "..rRRRRr..", "..rRyyRr..", "..rRRRRr..", ".yyyyyyyy.")
+LIZARD = (
+    "...........Y..Y..Y..........",
+    "....OOOO..YrYYrYYrY.........",
+    "..OOOOOOOOOOOOOOOOOOo.......",
+    ".OOkOOOOOOoOOoOOoOOOOo......",
+    "OOOOOOOOOOOOOOOOOOOOOOo...oo",
+    "tOtOtOOLLLLLLLLLLOOOOOoo.oo.",
+    "R.dddLLLLLLLLLLLLLOOOOOooo..",
+    ".R....oOo.......oOo.oooo....",
+    "......OOo........OOo........",
+    ".....OOo........OOo.........",
+)
+GOAT = (
+    "....yy...yy...........",
+    "...yy...yy............",
+    "...y...yy.............",
+    "...yy.yy..............",
+    "..wwwwww..............",
+    ".wwkwwwww.............",
+    "wwwwwwwwwW............",
+    "nwwwwwwwwWwwwwwwwww...",
+    ".dwwwwwWwwwwwwwwwwwww.",
+    "..bbwwwwwwwwwwwwwwwwWw",
+    "..bb.wwwwwwwwwwwwwwwW.",
+    "...b.WwwwwwwwwwwwwwWW.",
+    ".....WWwwWwwwWwwwwWW..",
+    "......WWWWWWWWWWWWW...",
+    "......wW.wW...wW.wW...",
+    "......wW.wW...wW.wW...",
+    "......wW.wW...wW.wW...",
+    "......kk.kk...kk.kk...",
+)
+GUARDIAN = (
+    ".....sssssssssss......",
+    "....sSSSSSSSSSSSs.....",
+    "....sSgSSSSSgSSSs.....",
+    "....sSSSSSSSSSSss.....",
+    "....sSeeSSSeeSSsm.....",
+    "....sSSSSSSSSSssmm....",
+    "....sSSkkkkkSSsss.....",
+    ".ssssssssssssssssssss.",
+    "sSSSSsSSSSSSSSSsSSSSSs",
+    "sSSSSsSSgggggSSsSSSSSs",
+    "sSSSssSgSSSSSgSssSSSSs",
+    "sSSSs.SgSSeSSgS.sSSSSs",
+    "sSSSs.SgSSSSSgS.sSSSs.",
+    "sSSSs.SSgggggSS.sSSSs.",
+    "sSSSs.sSSSSSSSs.sSSSs.",
+    "ssmss.sssssssss.sssms.",
+    "mSSSm.sSSs.sSSs.sSSSs.",
+    "sSSSs.sSSs.sSSs.sSSSm.",
+    ".sss..sSSs.sSSs..sss..",
+    "......mSSs.sSSm.......",
+    ".....ssSSs.sSSss......",
+)
+PUFFBALL = (
+    "......PPPPPP......",
+    "....PPwPPPPwPP....",
+    "...PPPPPPPPPPPp...",
+    "..PwPPPPPPPPwPPp..",
+    ".PPPPPPPPPPPPPPPp.",
+    ".PPkkPPkkPPPPwPPp.",
+    "PPPkrPPkrPPPPPPPpp",
+    "PPPPPPPPPPPPPPPPpp",
+    "PwPPddddPPPPPPPPpp",
+    "PPPPdttdPPPwPPPPpp",
+    ".PPPPPPPPPPPPPPpp.",
+    ".pPPPPPwPPPPPPppp.",
+    "..ppPPPPPPPPpppp..",
+    "....pppppppppp....",
+    ".....ss....ss.....",
+    "....sss...sss.....",
+)
+TOADSTOOL = (
+    "........RRRRRR........",
+    ".....RRRRwRRRRRR......",
+    "...RRwRRRRRRRwRRRr....",
+    "..RRRRRRRRwRRRRRRRr...",
+    ".RRRwRRRRRRRRRRRwRrr..",
+    ".rrrrrrrrrrrrrrrrrrr..",
+    "s....cCCCCCCCCc.......",
+    "s....CkkCCkkCCc.......",
+    "s....CCCCCCCCCc.......",
+    "s....CCdddCCCcc.......",
+    "ss..aaAAAAAAAaa.......",
+    ".hCCaAAAAyAAAAaaC.....",
+    ".hCCAAAAyyyAAAaCCC....",
+    ".h..AAAAAyAAAAa.CC....",
+    ".h..aAAAAAAAAaa.cc....",
+    ".h...aaaaaaaaa........",
+    ".h...CCCc.CCCc........",
+    ".....CCc...CCc........",
+    "....SSSc..SSSc........",
+)
+PIKE = (
+    "......oooo............",
+    "...ooOOOOOOoo.........",
+    ".ooOOOOOOOOOOOo.......",
+    "OOOOkkOOOOOOOOOoo.....",
+    "OOOOkwOOOOssssssOo....",
+    "tOtOtOOOOsSSSSSSsoo...",
+    ".ddddOOOsSSSSSSSSso.f.",
+    "tOtOtOOOsSSyySSSSsoFFf",
+    ".LLLLLLLsSSyySSSSsoFFF",
+    "..LLLLLLsSSSSSSSSsoFFf",
+    "....LLLL.sSSSSSSs.oFf.",
+    "hh...LLLLssssssso.....",
+    ".hhh.OOLLLLOOOOo......",
+    "...hhhhOOLOOOOo.......",
+    "......hhhOOOOOo.......",
+    ".........sss.sss......",
+    ".........sSs.sSs......",
+    "........ssSs.sSSs.....",
+)
+WITCH = (
+    "..........vv..........",
+    ".........vVVv.........",
+    "........vVVVVv........",
+    ".......vVVyyVVv.......",
+    ".....vvvvvvvvvvvv.....",
+    "...vvVVVVVVVVVVVVvv...",
+    ".......gggggggL.......",
+    "......gkrggkrggL......",
+    "......ggggggggLL......",
+    "..b...gggddgggLL......",
+    ".bBb...ggggggLL.......",
+    "..b...vVVVVVVVvLL.....",
+    "h.gg.vVVVVVVVVVvL.....",
+    "hhggvVVVBBVVVVVVv.....",
+    "h..gvVVVBBVVVVVVv.....",
+    "h...vVVVVVVVVVVVVv....",
+    "h...vVVVVVVVVVVVVv....",
+    "h..vVVVVVVVVVVVVVVv...",
+    "h..vvvvvvvvvvvvvvvv...",
+)
+GLASS = (".xxxxxx.", "xqqqqqQx", "xqqqqQQx", "xqqqQQqx", "xqqQQqqx", "xqQQqqqx", ".xxxxxx.")
+BAT = (
+    "qq..................qq",
+    "qQq......q..q......qQq",
+    "qQQq.....qqqq.....qQQq",
+    "qQwQq...qQQQQq...qQwQq",
+    "qQQwQqq.QrQQrQ.qqQwQQq",
+    ".qQQwQQqQQQQQQqQQwQQq.",
+    ".qQQQwQQQQttQQQQwQQQq.",
+    "..qQqQQQQQQQQQQQQqQq..",
+    "..qq.qQQqQQQQqQQq.qq..",
+    "..q...qq.qQQq.qq...q..",
+    "..........qq..........",
+    *("......................",) * 7,
+)
 STAFF = ("yy", "yy", "h.", "h.", "h.", "h.", "h.", "h.", "h.", "h.", "h.", "h.", "h.", "h.", "h.", "h.")
 DRUMMER = _dressed(ORC, 0, (0, 10, DRUM))
 BEARER = _dressed(ORC, 0, (0, 6, DOOR))
 BREWER = _dressed(ORC, 0, (0, 7, LADLE), (0, 14, POT))
 BANDLEADER = _dressed(ORC, 5, (6, 0, SHAKO), (1, 7, STAFF))
+MIRROR = _dressed(TROLL, 0, (8, 9, GLASS))
 _ORC_SKIN = {"g": (98, 116, 58), "G": (146, 164, 82), "k": (24, 20, 26), "a": (92, 62, 54), "A": (136, 90, 70), "b": (66, 50, 46), "Y": BRASS, "p": (78, 70, 78), "h": (112, 80, 58), "s": STEEL}
 
 # art, accent, style of attack, mouth or weapon point, colors
 FOES = {
+    "Ember Lizard": (LIZARD, (255, 170, 96), "fire", (0, 6),
+                     {"O": (214, 120, 62), "o": (150, 74, 48), "L": (250, 210, 140), "Y": (255, 214, 110), "r": (255, 120, 60), "R": (244, 90, 100), "d": (90, 36, 32)}),
+    "Mountain Goat": (GOAT, (224, 230, 240), "smash", (1, 6),
+                      {"w": (232, 232, 236), "W": (184, 188, 202), "b": (204, 196, 188), "n": (222, 150, 150), "d": (120, 90, 90), "y": (176, 150, 116), "k": (44, 40, 48)}),
+    "Stone Guardian": (GUARDIAN, (214, 226, 160), "smash", (1, 15),
+                       {"s": (112, 108, 100), "S": (164, 158, 142), "g": (212, 176, 96), "e": (150, 246, 180), "m": (102, 150, 82), "k": (58, 54, 52)}),
+    "Puffball": (PUFFBALL, (236, 206, 160), "smash", (1, 9),
+                 {"P": (222, 190, 150), "p": (170, 130, 110), "w": (255, 240, 214), "r": (255, 150, 120), "s": (150, 116, 100), "d": (92, 52, 56)}),
+    "Mushroom Knight": (TOADSTOOL, (255, 140, 160), "blade", (1, 8),
+                        {"R": (206, 70, 92), "r": (140, 42, 74), "w": (255, 236, 226), "C": (238, 222, 196), "c": (184, 164, 146), "d": (110, 70, 72), "A": (112, 124, 150),
+                         "a": (76, 86, 112), "y": BRASS, "s": STEEL, "S": (96, 100, 120)}),
+    "Pike in Armour": (PIKE, (140, 220, 200), "blade", (0, 7),
+                       {"O": (92, 146, 116), "o": (58, 100, 92), "L": (206, 220, 170), "w": (255, 250, 220), "d": (52, 40, 48), "s": (96, 108, 134), "S": (158, 172, 196),
+                        "y": BRASS, "F": (222, 128, 88), "f": (170, 88, 70)}),
+    "Bubble Witch": (WITCH, (150, 220, 255), "magic", (2, 10),
+                     {"V": (66, 108, 158), "v": (44, 70, 116), "y": BRASS, "g": (138, 190, 160), "L": (222, 232, 226), "d": (70, 60, 80), "r": (255, 240, 170),
+                      "b": (150, 214, 246), "B": (226, 248, 255)}),
+    "Mirror Troll": (MIRROR, (210, 190, 255), "smash", (2, 17),
+                     {"g": (92, 86, 128), "G": (134, 126, 176), "L": (170, 160, 206), "M": (150, 120, 206), "m": (110, 86, 164), "n": (112, 104, 148), "d": (44, 38, 60),
+                      "r": (190, 240, 255), "p": (76, 68, 100), "H": (112, 80, 58), "x": BRASS, "q": (150, 178, 222), "Q": (236, 246, 255)}),
+    "Glass Bat": (BAT, (190, 232, 255), "claw", (9, 6),
+                  {"q": (112, 140, 196), "Q": (170, 206, 240), "w": (246, 252, 255), "r": (255, 120, 150)}),
     "Drummer": (DRUMMER, (244, 170, 120), "smash", (2, 12),
                 {**_ORC_SKIN, "t": (222, 208, 176), "w": (250, 240, 214), "r": (150, 52, 48), "R": (194, 78, 62), "y": BRASS, "A": (120, 84, 110), "a": (88, 60, 84)}),
     "Shieldbearer": (BEARER, (190, 200, 216), "smash", (1, 12),
@@ -305,15 +478,34 @@ FOES = {
 }
 
 
-@lru_cache(maxsize=16)
+# The parts of the large dragon: accent and style of attack.
+PARTS = {"Dragon Head": ((250, 156, 108), "fire"), "Dragon Wings": ((236, 132, 122), "gust"), "Dragon Tail": ((255, 190, 120), "sweep")}
+
+
+@lru_cache(maxsize=32)
 def foe(name):
     """Return (pixels, width, height, accent, attack style, muzzle) for an opponent."""
+    if name in PARTS:
+        from Scripts.Screens.dragon_art import MOUTH, SPOTS
+        left, width, height, _ = SPOTS[name]
+        # These are drawn together, by dragon_art.
+        return (), width, height, *PARTS[name], (MOUTH[0] - left, height - 29 + MOUTH[1])
     art, accent, style, muzzle, colors = FOES.get(name, FOES["Goblin"])
     palette = tuple({**_COMMON, **colors}.items())
     return bake(art, palette), max(map(len, art)), len(art), accent, style, muzzle
 
 
+def heart(name):
+    """How high above the ground the middle of an opponent is, where blows land."""
+    if name in PARTS:
+        from Scripts.Screens.dragon_art import SPOTS
+        return SPOTS[name][3]
+    return min(foe(name)[2] * .55, 13)
+
+
 def accent(name):
+    if name in PARTS:
+        return PARTS[name][0]
     return FOES.get(name, FOES["Goblin"])[1]
 
 
@@ -573,6 +765,9 @@ BIOMES = {
     "Dark Knight": ((16, 18, 38), (60, 58, 102), (44, 44, 76), (30, 30, 54), (74, 74, 96), (46, 46, 66)),
     "Necromancer": ((16, 16, 30), (56, 66, 82), (40, 46, 62), (28, 32, 46), (58, 70, 62), (38, 46, 46)),
     "Ancient Dragon": ((38, 34, 62), (206, 138, 104), (112, 84, 104), (76, 58, 82), (128, 104, 92), (82, 66, 70)),
+    "mushrooms": ((18, 14, 36), (74, 52, 96), (52, 42, 82), (34, 28, 60), (62, 74, 82), (34, 42, 56)),
+    "halls": ((8, 18, 32), (40, 92, 116), (28, 62, 84), (18, 42, 62), (44, 96, 112), (16, 44, 64)),
+    "vaults": ((20, 14, 40), (96, 82, 148), (68, 56, 116), (42, 34, 80), (92, 82, 128), (44, 38, 76)),
     "Camp": ((12, 16, 34), (38, 50, 78), (26, 36, 54), (18, 26, 40), (46, 58, 48), (30, 38, 36)),
 }
 PINE = ("...#...", "..###..", "..###..", ".#####.", "..###..", ".#####.", "#######", ".#####.", "#######", "...#...", "...#...")
@@ -592,7 +787,37 @@ def _stamp(pixels, art, x, bottom, color):
 
 
 # Where the bosses of the caves fight.
-HOMES = {"Mossy": "Troll", "Goblin King": "Goblin", "Orc Warchief": "Orc", "Drummer": "Orc", "Shieldbearer": "Orc", "Brewer": "Orc", "Drum Major": "Orc"}
+HOMES = {"Mossy": "Troll", "Goblin King": "Goblin", "Orc Warchief": "Orc", "Drummer": "Orc", "Shieldbearer": "Orc", "Brewer": "Orc", "Drum Major": "Orc", "Ember Lizard": "Dragon", "Mountain Goat": "Dragon", "Dragon Head": "Dragon", "Stone Guardian": "Ancient Dragon"}
+
+
+def _tall_caps(pixels, rng, width, ground):
+    """Glowing mushrooms as tall as trees, the far ones first."""
+    for layer, count in ((.35, 9), (.0, 6)):
+        for index in range(count):
+            x, tall = round((index + rng.uniform(.15, .85)) * width / count), rng.randrange(round(ground * .32), round(ground * .72))
+            cap, glow = rng.randrange(4, 9), rng.choice(((255, 132, 190), (140, 240, 200), (190, 150, 255)))
+            fade = lambda color: mix(color, (44, 34, 74), .34 + layer)
+            pixels.disc(x, ground - tall, cap * 2, glow, .16, soft=True)
+            for y in range(tall):
+                pixels.rect(x - 1 + math.sin(y * .16 + index) * .8, ground - y, 2, 1, fade((196, 184, 198)))
+            for row in range(cap):
+                half = cap * math.sqrt(1 - ((cap - row) / (cap + .5)) ** 2) + 1
+                pixels.rect(x - half, ground - tall - cap + row, half * 2 + 1, 1, fade(mix(glow, (255, 255, 255), .3 * (1 - row / cap))))
+            for spot in range(3):
+                pixels.dot(x - cap / 2 + spot * cap / 2, ground - tall - rng.randrange(1, max(2, cap - 1)), (255, 246, 232), .8)
+
+
+def _cut_stone(pixels, rng, width, ground):
+    """Crystals from below and above, with one bright and one dark side."""
+    for index in range(22):
+        x, tall, wide = rng.randrange(width), rng.randrange(6, round(ground * .55)), rng.randrange(3, 7)
+        tone, hanging = rng.choice(((150, 130, 230), (110, 180, 230), (220, 130, 200), (120, 210, 200))), index % 3 == 0
+        tone = mix(tone, (38, 30, 72), rng.uniform(.35, .7))
+        for y in range(tall if not hanging else tall // 2):
+            half = wide / 2 * min(1, (tall - y) / (wide * 1.2))
+            row = y if hanging else ground - y
+            pixels.rect(x - half, row, max(1, half), 1, mix(tone, (255, 255, 255), .32))
+            pixels.rect(x, row, max(1, half), 1, dim(tone, .8))
 
 
 @lru_cache(maxsize=32)
@@ -605,7 +830,7 @@ def backdrop(name, width, height, ground):
     for y in range(height):
         color = mix(top, low, clamp(y / ground) ** 1.6) if y < ground else mix(floor, deep, (y - ground) / max(1, height - ground))
         pixels.rows[y] = [color] * width
-    if name != "Troll":
+    if name not in ("Troll", "mushrooms", "halls", "vaults"):
         for _ in range(width // 6):
             y = rng.randrange(0, max(2, ground // 2))
             pixels.dot(rng.randrange(width), y, mix(pixels.rows[y][0], (240, 240, 255), rng.uniform(.25, .7)))
@@ -662,6 +887,16 @@ def backdrop(name, width, height, ground):
             pixels.rect(x, ground - 3, 3, 1, glow)
             pixels.dot(x + 1, ground - 2, (188, 196, 190))
             pixels.dot(x + 1, ground - 1, (188, 196, 190))
+    elif name == "mushrooms":
+        _tall_caps(pixels, rng, width, ground)
+    elif name == "halls":
+        for x in (10, 34, 58, 86, 112):
+            _stamp(pixels, PILLAR, x + rng.randrange(-3, 4), ground, mix(near, (170, 226, 236), .16))
+        for x in (24, 66, 102):
+            for y in range(ground):
+                pixels.rect(x + y * .3, y, 7, 1, (190, 240, 250), .1 * (1 - y / ground) + .03)
+    elif name == "vaults":
+        _cut_stone(pixels, rng, width, ground)
     elif name == "Dragon":
         peak = round(width * .5)
         for y in range(4, ground):
@@ -717,6 +952,35 @@ def draw_weather(pixels, condition, clock, ground):
         glow = alpha * (.45 + .55 * math.sin(clock * 1.7 + index * 2.1) ** 2)
         for tail in range(4 if abs(speed_x) > 20 else 1):
             pixels.dot(x - tail, y, color, glow * (1 - tail * .25))
+
+
+def draw_ground(pixels, land, clock, feet):
+    """What moves in the regions of the caves: spores, water and light in the crystals."""
+    width = pixels.width
+    if land.key == "mushrooms":
+        for index in range(34):
+            life = (clock * .05 * (1 + index % 3 * .4) + index * .137) % 1
+            x = (index * 31.7 + 5 * math.sin(clock * .5 + index)) % width
+            pixels.dot(x, feet - life * feet, ((255, 176, 220), (176, 246, 214), (222, 196, 255))[index % 3], .75 * math.sin(math.pi * life))
+    elif land.key == "halls":
+        top = feet - (5 if land.flooded else 0)
+        for x in range(-6, width + 6, 2):
+            wave = round(math.sin(x * .17 + clock * 1.3) * .8)
+            if land.flooded:
+                for y in range(top + wave, feet + 7):
+                    pixels.rect(x, y, 2, 1, (74, 160, 190), .36 * min(1, (feet + 7 - y) / 6))
+            if math.sin(x * .31 - clock * 1.1) > .45:
+                pixels.rect(x, top + wave, 2, 1, (206, 246, 255), .6)
+        for index in range(6):
+            fall = (clock * .5 + index * .37) % 1
+            pixels.dot((index * 41 + 13) % width, fall * fall * feet, (196, 238, 250), .8)
+    elif land.key == "vaults":
+        for index in range(12):
+            glint = max(0, math.sin(clock * .9 + index * 1.9)) ** 12
+            x, y = (index * 43.3 + 9) % width, 6 + (index * 17.7) % (feet - 12)
+            tone = ((255, 190, 226), (190, 240, 255), (255, 244, 190))[index % 3]
+            for dx, dy, soft in ((0, 0, 1), (1, 0, .5), (-1, 0, .5), (0, 1, .5), (0, -1, .5)):
+                pixels.dot(x + dx, y + dy, tone, glint * soft)
 
 
 def draw_fire(pixels, x, bottom, clock, size=1.0):

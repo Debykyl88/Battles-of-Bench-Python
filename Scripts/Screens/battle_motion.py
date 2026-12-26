@@ -14,7 +14,6 @@ from Scripts.Screens.canvas import (
     BLUE, GOLD, GREEN, HEIGHT, MINT, WIDTH, Pixels, clamp, dim, draw_letters, ease_both, ease_in, ease_out, lettering, mix, overshoot, span,
 )
 from Scripts.player_colors import color_stops
-from Scripts.Classes.duel import CHARGE
 from Scripts.Classes.fight import fight_of
 from Scripts.Classes.roster import class_of
 
@@ -47,6 +46,7 @@ class Actor:
     # How far a raised guard or a new phase has come, or None for its state in the fight.
     guard: float = None
     changed: float = None
+    mouth: bool = False
 
 
 @dataclass
@@ -65,6 +65,8 @@ class Shot:
     moved: float = 1
     # Helpers leave their resting place while they attack.
     resting: bool = True
+    # Whether the foes are still walking in.
+    arriving: bool = False
 
 
 # The left edge of the foe being drawn, while a whole group stands in the arena.
@@ -87,6 +89,9 @@ def places(names):
     """The left edge of every foe in a fight."""
     if len(names) < 2:
         return [foe_left(name) for name in names]
+    if names[0] in art.PARTS:
+        from Scripts.Screens.dragon_art import SPOTS
+        return [SPOTS[name][0] for name in names]
     widths = [art.foe(name)[1] for name in names]
     gap = min(7, (CROWD[1] - CROWD[0] - sum(widths)) / (len(names) - 1))
     left, result = CROWD[1] - sum(widths) - gap * (len(names) - 1), []
@@ -179,7 +184,7 @@ def _dust(shot, x, progress, seed=4):
 def _hero_strike(shot, move, beat, t, name, amount, critical, tint=None):
     left, height = foe_left(name), art.foe(name)[2]
     reach = left - HERO_X - 19
-    middle = FEET - min(height * .55, 13)
+    middle = FEET - art.heart(name)
     hero = shot.hero
     if beat == "windup":
         coil = ease_out(span(t, 0, .34))
@@ -335,12 +340,14 @@ def _drink(shot, beat, t):
 
 
 def _foe_strike(shot, beat, t, name, amount, prevented, guard=""):
+    from Scripts.Screens import dragon_art
+
     _, width, height, accent, style, muzzle = art.foe(name)
     left = foe_left(name)
     mouth_x, mouth_y = left + muzzle[0], FEET - height + muzzle[1]
     chest_x, chest_y = HERO_X + 7, FEET - 11
     foe, hero = shot.foe, shot.hero
-    ranged = style in ("fire", "magic")
+    ranged, limb = style in ("fire", "magic", "gust", "sweep"), style in ("gust", "sweep")
     reach = left - HERO_X - 13
     if beat == "windup":
         if not ranged:
@@ -351,7 +358,11 @@ def _foe_strike(shot, beat, t, name, amount, prevented, guard=""):
                 foe.ghosts = tuple((foe.x + 8 * step, .26 - step * .07) for step in (1, 2))
             _dust(shot, left + width / 2, span(t, .46, 1))
             return
+        if limb:
+            dragon_art.charge(shot, name, t, left)
+            return
         foe.x = 2 * ease_out(t)
+        foe.mouth = t > .3
         color = (120, 240, 184) if style == "magic" else (255, 190, 92)
 
         def charge(pixels):
@@ -365,10 +376,12 @@ def _foe_strike(shot, beat, t, name, amount, prevented, guard=""):
         return
     if ranged:
         flight = span(t, 0, .2)
-        landed = span(t, .16, 1)
-        if style == "fire":
+        landed = span(t, .16 if not limb else .1, 1)
+        if limb:
+            dragon_art.land(shot, name, t, (chest_x, chest_y))
+        elif style == "fire":
             pour = 1 - span(t, .34, .6)
-            foe.x = 2 * pour
+            foe.x, foe.mouth = 2 * pour, pour > .1
 
             def flame(pixels):
                 rng = random.Random(int(t * 40))
@@ -461,7 +474,7 @@ def direct(move, beat, t, name, *, amount=0, critical=False, prevented=0, kind="
         _foe_strike(shot, beat, t, name, amount, prevented, guard)
         foe_moves.dress(shot, plan, beat, t, name, amount)
     elif move == "enter":
-        slide = ease_out(span(t, .06, .5))
+        slide, shot.arriving = ease_out(span(t, .06, .5)), True
         shot.hero.x, shot.foe.x = -46 * (1 - slide), 64 * (1 - ease_out(span(t, .22, .68)))
         shot.hero.pose = "stride" if slide < .96 and int(t * 26) % 2 else "stand"
         shot.light = .25 + .75 * ease_both(span(t, .1, .8))
@@ -482,9 +495,9 @@ def direct(move, beat, t, name, *, amount=0, critical=False, prevented=0, kind="
         if fallen:
             _dust(shot, HERO_X + 6, span(t, .34, .8))
     if beat == "impact" and amount:
-        where = (HERO_X + 7, FEET - 21) if move in ("enemy", "heal", "rescue") else (foe_left(name) + art.foe(name)[1] / 2, FEET - min(art.foe(name)[2], 21) + 1)
+        where = (HERO_X + 7, FEET - 21) if move in ("enemy", "heal", "rescue", "splinter") else (foe_left(name) + art.foe(name)[1] / 2, FEET - min(art.foe(name)[2], 21) + 1)
         healed = move in ("heal", "rescue", "mend")
-        color = GREEN if healed else BLOOD if move in ("enemy", "bleed") else class_moves.WOUNDS[move] if move in class_moves.WOUNDS else GOLD if critical or move == "ult" else (255, 244, 214)
+        color = GREEN if healed else BLOOD if move in ("enemy", "bleed", "splinter") else class_moves.WOUNDS[move] if move in class_moves.WOUNDS else GOLD if critical or move == "ult" else (255, 244, 214)
         text = f"{'+' if healed else '-'}{round(amount)}"
         late = span(t, .16 if art.foe(name)[4] in ("fire", "magic") and move == "enemy" else .34 if move == "shark" else lands_at(kind, move), 1)
         shot.over.append(lambda pixels: float_number(pixels, text, *where, late, color))
@@ -534,10 +547,52 @@ def _lineup(fight, shot):
     return now
 
 
+def _draw_body(pixels, fight, shot, who, clock, state):
+    """Three foes that are one animal: painted as one, with what each part suffers from on top."""
+    from Scripts.Screens import class_moves, dragon_art, foe_moves
+
+    body, looks = fight.body, {}
+    for foe in fight.foes:
+        actor = shot.foe if foe is who else shot.also.get(id(foe)) or Actor()
+        gone = id(foe) in fight.gone
+        # A beaten part sinks down instead of drifting apart, unless the whole dragon is beaten.
+        looks[foe.name] = actor, 1.0 if gone else ease_both(actor.dissolve) if actor.dissolve else 0.0
+    over = shot.foe.dissolve if who is body.head or body.head.hp <= 0 else 0
+    if over:
+        # The beaten dragon lies down. It is only tired, and nobody crumbles here.
+        looks = {name: (actor, float(id(foe) in fight.gone)) for foe, (name, (actor, _)) in zip(fight.foes, looks.items())}
+        shot.foe.x = shot.foe.y = 0
+    flight = float(body.flying) if shot.foe.changed is None else shot.foe.changed if body.flying else 1 - shot.foe.changed if body.grounded and body.flew else 0.0
+    shift = shot.foe.x if shot.arriving else 0
+    if shift:
+        shot.foe.x = 0
+    for col in range(66, 110):
+        pixels.dot(col + shift, FEET, (8, 9, 14), .4)
+    if flight:
+        pixels.disc(84, 14, 36, (255, 176, 96), .16 * flight, soft=True)
+    dragon_art.draw(pixels, clock, looks, sleep=1.0 if body.asleep else ease_both(over), flight=flight * (1 - over), x=shift, blanket=body.asleep)
+    if over or shift:
+        return
+    for foe, left in zip(fight.foes, places([foe.name for foe in fight.foes])):
+        if id(foe) in fight.gone or foe.hp <= 0:
+            continue
+        with standing(left):
+            actor = looks[foe.name][0]
+            if state is not None:
+                marks = state.marks_of(foe)
+                class_moves.draw_ailments(pixels, foe.name, actor, marks, clock)
+                foe_moves.wounds(pixels, foe.name, actor, marks, clock)
+            if getattr(foe, "intent", "") == "staggered":
+                foe_moves.dazed(pixels, foe.name, clock, actor)
+
+
 def _draw_foes(pixels, player, enemy, shot, clock, state):
     from Scripts.Screens import class_moves, foe_moves
     fight = fight_of(enemy)
     who = shot.who or enemy
+    if fight.body is not None:
+        _draw_body(pixels, fight, shot, who, clock, state)
+        return
     for foe, left in zip(fight.foes, _lineup(fight, shot)):
         if id(foe) in fight.gone:
             continue
@@ -627,7 +682,7 @@ def draw_arena(player, enemy, clock=0.0, shot=None, *, top=TOP, state=None):
     from Scripts.Screens import class_moves, foe_moves
     shot = shot or Shot()
     kind = class_of(player)
-    armed, ready = state is not None and state.armed, state is not None and state.ultimate == CHARGE
+    armed, ready = state is not None and state.armed, state is not None and state.ultimate >= state.full
     condition = getattr(enemy, "condition", "Clear skies")
     pixels = Scene(surroundings(getattr(fight_of(enemy), "place", None) or fight_of(enemy).foes[0].name, top), top)
     if shot.light < 1:
@@ -639,6 +694,8 @@ def draw_arena(player, enemy, clock=0.0, shot=None, *, top=TOP, state=None):
                     lit = cache[color] = dim(color, shot.light)
                 row[index] = lit
     art.draw_weather(pixels, condition, clock, FEET - 2)
+    if fight_of(enemy).ground is not None:
+        art.draw_ground(pixels, fight_of(enemy).ground, clock, FEET)
     for paint in shot.under:
         paint(pixels)
     hero = shot.hero

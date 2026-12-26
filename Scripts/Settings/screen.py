@@ -63,9 +63,19 @@ def setting_description(item):
     return item["description"]
 
 
-def settings():
+def way_back():
+    """The screen that opened the settings, and how the button there is called."""
+    from Scripts.Screens.house import house
+    from Scripts.functions import d
+
+    return getattr(d, "settings_home", None) or (house, "Back to house")
+
+
+def settings(home=None, label="Back to house"):
+    """Open the settings. home is the screen to return to, normally the house."""
     from Scripts.functions import d, game
 
+    d.settings_home = (home, label) if home else None
     # The first picture of the workshop already needs a category.
     d.settings_category = 1
     with living(workshop) as room:
@@ -140,7 +150,7 @@ def _open_settings():
     back_hint = f"{setting.back.upper()}/Esc"
     if getattr(setting, "mouse_controls", False):
         back_hint = f"Click or {back_hint}"
-    draw_settings_back("Back to house", back_hint, rgb(*accent_rgb))
+    draw_settings_back(way_back()[1], back_hint, rgb(*accent_rgb))
     
     game.goto = settings_screen
     return
@@ -154,6 +164,10 @@ def run_settings_action(item):
 
     settings_editor.clear()
     blank(32, 23, 35, 94)
+    if getattr(d, "settings_home", None) and item["attr"] in ("reset_daily", "reset_item_levels"):
+        # Both load or change the hero, who is in the middle of a fight.
+        settings_editor.message = "Finish the fight first."
+        return
     if item["attr"] == "reset_settings":
         draw_box_text(f"{xf}Wipe your settings and key binds? Type YES if you're sure.{reset}", 32, 23, 33, 94)
         answer = read_terminal_input(34, 23, prompt="Confirm: ", max_len=3, allow_none=True)
@@ -541,7 +555,6 @@ def draw_settings_controls(help_lines, accent):
 
 def settings_screen():
 
-    from Scripts.Screens.house import house
     from Scripts.functions import (
         animation_rate, animations_enabled, bind, blank, bold, d, draw_box_text,
         game, menu_navigation_key, move, rainbow, reset, rgb, setting, settings_editor, shine,
@@ -1041,7 +1054,7 @@ def settings_screen():
         back_hint = f"{bind.back.upper()}/Esc" if category_focused else ""
         if setting.mouse_controls and dropdown is None:
             back_hint = f"Click or {back_hint}" if back_hint else "Click"
-        draw_settings_back("Back to house", back_hint, pane_accent)
+        draw_settings_back(way_back()[1], back_hint, pane_accent)
 
         print("", end="", flush=True)
     if getattr(d, "settings_edit_flash", False):
@@ -1285,7 +1298,7 @@ def settings_screen():
                     settings_editor.clear()
                     d.settings_slider_dragging = False
                     sound("map_left")
-                    game.goto = house
+                    game.goto = way_back()[0]
                     return
 
                 if mouse_event == "wheel":
@@ -1824,7 +1837,7 @@ def settings_screen():
                 if d.settings_selection == "category" and k.lower() in (
                     bind.back.lower(), bind.deny.lower(), "esc"
                 ):
-                    game.goto = house
+                    game.goto = way_back()[0]
                     return
 
 

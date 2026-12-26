@@ -5,7 +5,7 @@ from types import SimpleNamespace
 
 from Scripts import functions as api
 from Scripts.Caves import trip as rules
-from Scripts.Caves.buffs import BUFFS, DEALS, RARITIES, TINTS
+from Scripts.Caves.buffs import BEST, BUFFS, CARDS, DEALS, FUSIONS, LEVELS, RARITIES, TINTS
 from Scripts.Caves.layout import KINDS, WAYS
 from Scripts.Caves.occurrences import EVENTS, WELL
 from Scripts.console_input import key
@@ -117,13 +117,13 @@ class _Look:
 def pick_card(title, choices, ground, *, ink=GOLD, words=(), keys=(), extra=(), first=0, leave=True, refused=None):
     """Lay cards out until one is taken. Returns its place, a key from extra, or None for leaving.
 
-    refused(place) gives a reason why a card cannot be taken.
+    refused(place) gives a reason why a card cannot be taken. words may be a function of the place.
     """
     look, chosen, note, shown = _Look(), first, "", None
     _cue("cave_cards")
 
     def show(**moment):
-        lines = [[(note, BAD, True)]] if note else words
+        lines = [[(note, BAD, True)]] if note else words(chosen) if callable(words) else words
         look.stage.show(cards.cards_canvas(ground, title, choices, chosen, look.clock(), ink=ink, words=lines, keys=keys, **moment))
 
     while True:
@@ -170,14 +170,14 @@ def pick_card(title, choices, ground, *, ink=GOLD, words=(), keys=(), extra=(), 
 def pick_buff(title, trip, *, usable=None, marked=(), words=(), verb="choose", ground=None):
     """Choose one of the owned buffs. Returns its key or None. Without usable the shelf is only looked at."""
     look, chosen, shown = _Look(), 0, None
-    names = list(trip.ranks)
+    names = cards.by_family(trip.ranks)
     if usable:
         chosen = next((index for index, name in enumerate(names) if name in usable and name not in marked), 0)
-    plain = ground or scene.cavern(trip.depth, 0, "map", 0, ())
+    plain = ground or scene.cavern(scene.setting(trip), 0, "map", 0, ())
     keys = ((("← ↑ ↓ →", "look"),) + ((("Enter", verb),) if usable is not None else ()) if names else ()) + ((_esc(), "back"),)
     while True:
         if look.stage.due() or shown != chosen:
-            look.stage.show(cards.shelf_canvas(plain, title, trip.ranks, chosen, look.clock(), marked=marked, usable=usable, words=words, keys=keys))
+            look.stage.show(cards.shelf_canvas(plain, title, trip.ranks, chosen, look.clock(), marked=marked, usable=usable, words=words, keys=keys, names=names))
             shown = chosen
         event = look.read()
         if isinstance(event, dict):
@@ -236,7 +236,7 @@ def _describe(trip, foes):
     place, done = trip.room, trip.is_done()
     kind = place.kind
     doors = {way: (f"{KINDS[trip.sign(cell)][0]} {KINDS[trip.sign(cell)][1]}", scene.INKS[trip.sign(cell)] if not trip.is_done(cell) else (150, 154, 166)) for way, cell in place.doors.items()}
-    room = dict(kind=kind, look=place.look, depth=trip.depth, seed=f"{trip.seed}|{trip.cell}", name=scene.NAMES[kind][min(place.look, len(scene.NAMES[kind]) - 1)], done=done,
+    room = dict(kind=kind, look=place.look, depth=scene.setting(trip), seed=f"{trip.seed}|{trip.cell}", name=scene.NAMES[kind][min(place.look, len(scene.NAMES[kind]) - 1)], done=done,
                 doors=tuple(doors), signs={way: ink for way, (_, ink) in doors.items()}, locked=trip.locked, foes=foes, down=trip.at_way_down, event="",
                 icons={way: KINDS[trip.sign(cell)][0] for way, cell in place.doors.items()})
     ink, things = scene.INKS[kind], []
@@ -271,7 +271,7 @@ def _foe_words(foes, kind):
 
     gang, number = fight_of(foes), api.format_number
     story = f"{gang.name}  ·  level {foes.level}  ·  ♥ {number(gang.total('hp'))}  ·  ⚔ {number(round(max(foe.attack for foe in gang.foes)))}"
-    twist = next((text for name, text in rules.TWISTS.items() if foes.title.startswith(name + " ")), "") if kind == "elite" else ""
+    twist = " ".join(text for name, text in rules.TWISTS.items() if name in foes.title.split())
     weather = f"{foes.condition}: {CONDITIONS[foes.condition]}" if foes.condition != "Clear skies" else ""
     return story, "  ".join(filter(None, (twist or PERSONALITIES[foes.personality], weather)))
 
@@ -292,7 +292,7 @@ class _Visit:
         trip, number = self.trip, api.format_number
         floors = f"{trip.depth} of {trip.length}" if trip.depth <= trip.length else str(trip.depth)
         return [("♥", "Health", f"{number(api.player.hp)} / {number(api.player.total_hp)}", (255, 150, 160)), ("◈", "Gold", number(trip.gold), GOLD),
-                ("✚", "Potions", str(trip.potions), (150, 240, 170)), ("★", "Buffs", str(len(trip.ranks)), (190, 176, 255)), ("▼", "Floor", floors, scene.tone(trip.depth)[3])]
+                ("✚", "Potions", str(trip.potions), (150, 240, 170)), ("★", "Buffs", str(len(trip.ranks)), (190, 176, 255)), ("▼", trip.region.name if trip.region.foes else "Floor", floors, scene.tone(scene.setting(trip))[3])]
 
     def words(self, name):
         """(story, detail) for whatever the hero looks at."""
@@ -325,10 +325,15 @@ class _Visit:
             return RESTS[self.room["look"]][1], "Rest, or improve a buff."
         return STORIES[kind]
 
+    def quiet(self):
+        """What is said when there is nothing left to look at. The way in explains the region."""
+        region = self.trip.region
+        return (region.arrival, region.rule) if self.room["kind"] == "start" and region.foes else (SPENT[self.room["kind"]], "")
+
     def draw(self, state, clock):
         self.at = state["chosen"]
         walk, trip = state["walk"], self.trip
-        story, detail = self.words(self.at) if self.at else (SPENT[self.room["kind"]], "")
+        story, detail = self.words(self.at) if self.at else self.quiet()
         ink = MUTED
         if self.notice:
             detail, ink = self.notice, BAD if self.bad else GOOD
@@ -435,6 +440,7 @@ def cave_room():
         game.cave_came = None
         _cue("cave_ladder")
         _fade(visit.draw({"chosen": "down", "walk": SimpleNamespace(place=45, left=False, walking=False)}, 0), True)
+        welcome_to(trip)
     elif result == "home":
         go_home(trip, visit.room)
     else:
@@ -523,23 +529,58 @@ def open_map(trip):
 def _ground(trip):
     """The room without doors and furniture that glows, as a background for cards."""
     place = trip.room
-    room = dict(kind=place.kind, look=place.look, depth=trip.depth, seed=f"{trip.seed}|{trip.cell}", doors=(), signs={}, locked=False, done=True, foes=None, down=False, event="")
+    room = dict(kind=place.kind, look=place.look, depth=scene.setting(trip), seed=f"{trip.seed}|{trip.cell}", doors=(), signs={}, locked=False, done=True, foes=None, down=False, event="")
     return scene.room_pixels(room, 0.0, ())
+
+
+def welcome_to(trip):
+    """The name of the region appears while the hero climbs down."""
+    region, look = trip.region, _Look()
+    if not region.foes:
+        return
+    place = trip.room
+    room = dict(kind=place.kind, look=place.look, depth=scene.setting(trip), seed=f"{trip.seed}|{trip.cell}", doors=(), signs={}, locked=False, done=True, foes=None, down=False, event="")
+    ground = scene.room_pixels(room, 0.0, ())
+    _cue(f"cave_{region.key}")
+    draw = lambda t: look.stage.show(cards.region_canvas(ground, region, scene.setting(trip), look.clock(), t))
+    if look.animated:
+        play_frames(3.4 / max(.1, api.animation_rate()), draw, skip=_skip, fps=30)
+    else:
+        draw(.5)
+        key(timeout=2.5, mouse=_mouse())
+
+
+def fuse(trip, name, before, ground):
+    """Show how two buffs become one."""
+    made = FUSIONS[name]
+    parts = [cards.Card(BUFFS[part].icon, TINTS[BUFFS[part].rarity], BUFFS[part].name, ()) for part in made.parts]
+    look, whole = _Look(), cards.buff_card(name, before)
+    _cue("cave_fuse")
+    draw = lambda t: look.stage.show(cards.fusing_canvas(ground, *parts, whole, look.clock(), t))
+    if look.animated:
+        play_frames(3.2 / max(.1, api.animation_rate()), draw, skip=_skip, fps=40)
+    draw(1.0)
+    key(timeout=1.4 if look.animated else 2.5, mouse=_mouse())
 
 
 def take_buffs(trip):
     """Choose from the cards that wait. They stay in the file until something was taken."""
-    offer, asked = trip.pending, False
-    ground = _ground(trip)
+    from Scripts.achievements import record_feat
+
+    asked, ground = False, _ground(trip)
     while trip.pending:
         offer = trip.pending
-        words = [[("Take one. It lasts for this trip." if offer["take"] == 1 else "Take two. They last for this trip.", INK, True)]]
-        if asked:
-            words = [[(f"Leave them all? Press {_esc()} again.", BAD, True)]]
+        names, many = offer["cards"], ("", "one", "two", "three")[offer["take"]]
+
+        def words(place):
+            first = [(f"Leave the rest for {trip.worth(rules.SKIPPED):,} gold? Press {_esc()} again.", BAD, True)] if asked else [(f"Take {many}. " + ("They last" if offer["take"] > 1 else "It lasts") + " for this trip.", INK, True)]
+            return [first, *cards.card_words(names[place], trip.ranks)]
+
         keys = [("← →", "look"), ("Enter", "take it"), ("I", "your buffs")]
         if trip.rerolls:
-            keys.append(("R", "three new ones, once"))
-        picked = pick_card("Choose a buff", [cards.buff_card(name) for name in offer["cards"]], ground, words=words, keys=(*keys, (_esc(), "leave them")), extra=("r", "i"))
+            keys.append(("R", "new cards, once"))
+        picked = pick_card("Choose a buff", [cards.buff_card(name, trip.ranks) for name in names], ground, words=words, keys=(*keys, (_esc(), f"leave them for {trip.worth(rules.SKIPPED):,} gold")), extra=("r", "i"),
+                           first=next((place for place, name in enumerate(names) if name in FUSIONS), 0))
         if picked == "i":
             pick_buff("Your buffs", trip)
         elif picked == "r":
@@ -549,13 +590,32 @@ def take_buffs(trip):
         elif picked is None:
             if asked:
                 trip.pass_cards()
+                _cue("scene_coins")
                 keep(trip)
             asked = not asked
             continue
         else:
-            trip.take(offer["cards"][picked])
+            name, before = names[picked], dict(trip.ranks)
+            trip.take(name)
+            if name in FUSIONS:
+                record_feat(api.player, **{f"fused:{name}": 1})
+                _remember()
+            elif trip.ranks[name] >= BEST:
+                record_feat(api.player, cave_third=1)
+                _cue("cave_third")
+                _remember()
             keep(trip)
+            if name in FUSIONS:
+                fuse(trip, name, before, ground)
         asked = False
+
+
+def _remember():
+    """Save what the hero has done. It is no reason to stop when that fails."""
+    try:
+        api.player.save()
+    except OSError:
+        pass
 
 
 def touch(trip, visit, name):
@@ -575,6 +635,8 @@ def begin_fight(trip, foes):
     game, kind = api.game, trip.room.kind
     if kind != "boss":
         fight_of(foes).place = "Troll"
+    if fight_of(foes).ground is not None:
+        fight_of(foes).place = fight_of(foes).ground.key
     cave_sounds(False)
     battle.start_encounter(foes)
     if trip.instant and kind != "boss":
@@ -670,16 +732,14 @@ def whisper(trip, visit, name):
     deal, before = DEALS[offers[picked]], set(trip.ranks)
     trip.accept(deal.key)
     warning = keep(trip)
-    new = [f"New buff: {BUFFS[found].name}" for found in trip.ranks if found not in before]
+    new = [f"New buff: {CARDS[found].name}" for found in trip.ranks if found not in before]
     tell(visit.room, deal.name, "“A pleasure,” says nobody.", [deal.gain, "Price: " + deal.price, *new, *([warning] if warning else [])], ink=scene.INKS["corrupted"], cue="cave_deal")
 
 
 def respite(trip, visit, name):
-    from Scripts.Caves import gems
-
-    percent = (50 if "respite" in gems.owned(api.player) else 35) // (2 if "norest" in trip.deals else 1)
+    percent = trip.comfort(api.player)
     options = [cards.Card("♥", (150, 232, 170), "Rest", ((f"Restore {percent}% health. Cures poison, too.", INK),), f"health {round(trip.health * 100)}%"),
-               cards.Card("▲", (255, 208, 112), "Practice", (("Raise one of your buffs to level II.", INK),), f"{len(trip.upgradable())} could improve")]
+               cards.Card("▲", (255, 208, 112), "Practice", (("Raise one of your buffs by one level.", INK),), f"{len(trip.upgradable())} could improve")]
     while True:
         picked = pick_card("Take a rest", options, _ground(trip), ink=scene.INKS["respite"], words=[[("There is time for one of these.", INK, True)]],
                            keys=(("← →", "look"), ("Enter", "choose"), (_esc(), "later")), first=int(trip.health > .85 and bool(trip.upgradable())),
@@ -692,7 +752,7 @@ def respite(trip, visit, name):
                 continue
             trip.upgrade(chosen)
             trip.finish_room()
-            notes, words = [f"{BUFFS[chosen].name} II: {BUFFS[chosen].words(2)}"], "You practise until the shadows clap."
+            notes, words = [f"{trip.called(chosen)}: {BUFFS[chosen].words(trip.ranks[chosen])}"], "You practise until the shadows clap."
         else:
             notes, words = [f"+{trip.rest(api.player)}% health"], "You sleep for a while. Something covers you with moss. It means well."
         warning = keep(trip)
@@ -702,17 +762,17 @@ def respite(trip, visit, name):
 
 def forge(trip, visit, name):
     ink = scene.INKS["forge"]
-    options = [cards.Card("▲", (255, 208, 112), "Improve", (("Raise one buff to level II.", INK),), f"{len(trip.upgradable())} could improve"),
-               cards.Card("✹", (255, 156, 92), "Melt", (("Melt two buffs into a rarer one.", INK),), f"you have {len(trip.ranks)}")]
+    options = [cards.Card("▲", (255, 208, 112), "Improve", (("Raise one buff by one level.", INK),), f"{len(trip.upgradable())} could improve"),
+               cards.Card("✹", (255, 156, 92), "Melt", (("Melt two buffs into a rarer one.", INK),), f"you have {len(trip.loose)}")]
     while True:
         picked = pick_card("Troll forge", options, _ground(trip), ink=ink, words=[[("The fire lasts for one piece of work.", INK, True)]], keys=(("← →", "look"), ("Enter", "choose"), (_esc(), "later")),
-                           refused=lambda index: "You need two buffs for that." if index and len(trip.ranks) < 2 else "You have no buff to improve." if not index and not trip.upgradable() else "")
+                           refused=lambda index: "You need two buffs for that." if index and len(trip.loose) < 2 else "You have no buff to improve." if not index and not trip.upgradable() else "")
         if picked is None:
             return
         if picked:
             fire = []
             while len(fire) < 2:
-                chosen = pick_buff("Melt two buffs", trip, usable=set(trip.ranks), marked=fire, verb="into the fire", words=[[(f"{2 - len(fire)} more. They will be gone.", SOFT)]])
+                chosen = pick_buff("Melt two buffs", trip, usable=set(trip.loose), marked=fire, verb="into the fire", words=[[(f"{2 - len(fire)} more. They will be gone.", SOFT)]])
                 if chosen is None:
                     break
                 fire.append(chosen)
@@ -721,13 +781,13 @@ def forge(trip, visit, name):
                 continue
             gone = [BUFFS[old].name for old in fire]
             made = trip.melt(*fire)
-            words, notes = f"{gone[0]} and {gone[1]} become one.", [f"New buff: {BUFFS[made].name}{' II' if trip.ranks[made] > 1 else ''}  ·  {RARITIES[BUFFS[made].rarity]}", BUFFS[made].words(trip.ranks[made])]
+            words, notes = f"{gone[0]} and {gone[1]} become one.", [f"New buff: {trip.called(made)}  ·  {RARITIES[BUFFS[made].rarity]}", BUFFS[made].words(trip.ranks[made])]
         else:
             chosen = pick_buff("Improve a buff", trip, usable=trip.upgradable(), verb="improve")
             if chosen is None:
                 continue
             trip.upgrade(chosen)
-            words, notes = "Three good hits, and it fits better.", [f"{BUFFS[chosen].name} II: {BUFFS[chosen].words(2)}"]
+            words, notes = "Three good hits, and it fits better.", [f"{trip.called(chosen)}: {BUFFS[chosen].words(trip.ranks[chosen])}"]
         trip.finish_room()
         warning = keep(trip)
         tell(visit.room, "Troll forge", words, notes + ([warning] if warning else []), ink=ink, cue="cave_forge")
@@ -736,43 +796,50 @@ def forge(trip, visit, name):
 
 def _question(trip, visit, event, title, ink):
     """Ask what the hero does. Returns the chosen answer or None for leaving."""
-    look, stops, chosen, shown = _Look(), _stops(), 0, None
-    length = sum(map(len, event.story))
-    refused = [trip.refusal(option) for option in event.options]
     options = [(option.label, option.hint + (f" ({trip.price(option.price):,} gold)" if option.price else "")) for option in event.options]
-    room = {**visit.room, "event": event.key}
-    keys = (("↑ ↓", "choose"), ("Enter", "answer"), (_esc(), "not now"))
+    return ask(title, event.story, options, ink=ink, room={**visit.room, "event": event.key}, refused=[trip.refusal(option) for option in event.options], leave=True,
+               keys=(("↑ ↓", "choose"), ("Enter", "answer"), (_esc(), "not now")))
+
+
+def ask(title, story, options, *, ink, keys, room=None, picture=None, refused=(), leave=False):
+    """Tell a short story and offer answers as (label, hint). Returns the chosen one, or None for leaving.
+
+    picture(clock) paints the scene of anything that does not happen in a cave room.
+    """
+    look, stops, chosen, shown = _Look(), _stops(), 0, None
+    length = sum(map(len, story))
     while True:
         told = min(1.0, look.since() * 85 / length)
         if told < 1 or look.stage.due() or shown != chosen:
-            look.stage.show(cards.event_canvas(room, title, event.story, options, chosen, look.clock(), stops, ink=ink, refused=refused, told=told, keys=keys))
+            clock = look.clock()
+            look.stage.show(cards.event_canvas(room, title, story, options, chosen, clock, stops, ink=ink, refused=refused, told=told, keys=keys, picture=picture(clock) if picture else None))
             shown = chosen
-        event_ = look.read(told < 1)
+        event = look.read(told < 1)
         answer = None
-        if isinstance(event_, dict):
-            target = cards.event_target(event_, len(options)) if told >= 1 else None
-            if _clicked(event_) and told < 1:
+        if isinstance(event, dict):
+            target = cards.event_target(event, len(options)) if told >= 1 else None
+            if _clicked(event) and told < 1:
                 look.began -= 99
             if target is not None:
                 if target != chosen:
                     chosen = target
                     _cue("scene_hop", .94 + .05 * chosen)
-                if _clicked(event_):
+                if _clicked(event):
                     answer = chosen
-        elif event_ != "TIMEOUT" and isinstance(event_, str):
-            if _back(event_):
+        elif event != "TIMEOUT" and isinstance(event, str):
+            if leave and _back(event):
                 return None
             if told < 1:
                 look.began -= 99
-            elif event_ in ("up", "down", "left", "right"):
-                chosen = (chosen + (1 if event_ in ("down", "right") else -1)) % len(options)
+            elif event in ("up", "down", "left", "right"):
+                chosen = (chosen + (1 if event in ("down", "right") else -1)) % len(options)
                 _cue("scene_hop", .94 + .05 * chosen)
-            elif event_ in ("enter", "space", " "):
+            elif event in ("enter", "space", " "):
                 answer = chosen
-            elif len(event_) == 1 and "1" <= event_ <= str(len(options)):
-                chosen = answer = int(event_) - 1
+            elif len(event) == 1 and "1" <= event <= str(len(options)):
+                chosen = answer = int(event) - 1
         if answer is not None:
-            if refused[answer]:
+            if refused and refused[answer]:
                 _cue("scene_refuse")
                 continue
             return answer
@@ -823,7 +890,8 @@ def store(trip, visit, name):
             return [[("Sold.", MUTED, True)], [], last]
         if ware["kind"] == "buff":
             buff = BUFFS[ware["what"]]
-            return [[(buff.name, TINTS[buff.rarity], True), (f"  ·  {RARITIES[buff.rarity]} buff", MUTED)], [(buff.words(), INK)], last]
+            rank = min(BEST, trip.ranks.get(ware["what"], 0) + 1)
+            return [[(buff.name + LEVELS[rank], TINTS[buff.rarity], True), (f"  ·  {RARITIES[buff.rarity]} buff", MUTED)], [(buff.words(rank), INK)], *(cards.card_words(ware["what"], trip.ranks) if not note else ()), last]
         if ware["kind"] == "gear":
             thing = SimpleNamespace(**items[chosen])
             stats = markets._stat_lines(thing)
@@ -1031,6 +1099,6 @@ def go_home(trip, room):
     welcome(Return(
         "Home again!", "Daylight. It is brighter than you remember.", 1 + bool(trip.beaten) + (trip.depth > trip.length or trip.length == 3 and bool(trip.beaten)),
         trip.gold, balance, treasure,
-        (("▼", "Deepest floor", str(trip.depth), scene.tone(trip.depth)[3]), ("⚔", "Fights won", str(trip.fights), (255, 170, 150)), ("★", "Buffs collected", str(len(trip.ranks)), (190, 176, 255))),
+        (("▼", "Floor reached", str(trip.depth), scene.tone(scene.setting(trip))[3]), ("⚔", "Fights won", str(trip.fights), (255, 170, 150)), ("★", "Buffs collected", str(len(trip.ranks)), (190, 176, 255))),
         finds_of(trip.gear), f"New record: floor {trip.depth}!" if trip.depth > record else ""))
     _finish()
