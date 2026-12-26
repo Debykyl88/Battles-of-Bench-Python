@@ -1,2 +1,4 @@
 # Auto detect text files and perform LF normalization
 * text=auto
+# The pictures of the README stay out of the game download.
+/.github export-ignore

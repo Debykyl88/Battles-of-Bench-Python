@@ -42,13 +42,13 @@ PROJECT_ROOT = Path(__file__).resolve().parents[1]
 
 RGB="[38;2;"
 
-version=4
+version=1
 
 subversion=0
 
-subberversion=1
+subberversion=0
 
-VERSION_LABEL = f"Beta {version}.{subversion}" + (f".{subberversion}" if subberversion else "")
+VERSION_LABEL = f"v{version}.{subversion}" + (f".{subberversion}" if subberversion else "")
 
 CHARACTER_MAX_LEVEL = 100
 

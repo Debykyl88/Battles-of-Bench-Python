@@ -54,6 +54,7 @@ Profiles/
 # Documentation
 /Docs/
 *.md
+!/release-notes-*.md
 
 # Sound assets and audio files
 Sounds/

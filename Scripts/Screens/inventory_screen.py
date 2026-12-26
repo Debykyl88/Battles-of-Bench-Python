@@ -46,6 +46,10 @@ ITEM_ICONS = {
     "helmet": "⛑️", "bodywear": "👗", "book": "📖", "wand": "🪄",
     "axe": "🪓", "hammer": "⚒️", "pistol": "🔫", "flower": "🌹",
     "shoe": "👞", "ladder": "🪜", "coat": "🧥", "mat": "🧺", "pot": "🍲", "cone": "🚧",
+    # Trophies have their own pixel art, and share the usual icons in lists.
+    **dict.fromkeys(("stick", "mallet", "toothpick", "pointer", "drumstick", "opinion"), "⚔️"),
+    **dict.fromkeys(("crown", "nightcap", "lantern", "muffs", "visor"), "⛑️"),
+    **dict.fromkeys(("tent", "mitts", "robe", "cloak", "scales"), "👗"),
 }
 
 
