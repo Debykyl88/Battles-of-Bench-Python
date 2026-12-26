@@ -61,3 +61,17 @@ SETTINGS = [
         "accepted": ['All', 'One at a time'],
     },
 ]
+
+
+SORT_ORDER_LABELS = {
+    "Level": {"Ascending": "1 → 100", "Descending": "100 → 1"},
+    "Name": {"Ascending": "A → Z", "Descending": "Z → A"},
+    "Rarity": {"Ascending": "Common first", "Descending": "Divine first"},
+}
+
+
+def inventory_sort_order_label(settings, value):
+    if not getattr(settings, "sort_items_automatically", True):
+        return "Sorting off"
+    sorting = getattr(settings, "inventory_sorting", "Name")
+    return SORT_ORDER_LABELS.get(sorting, {}).get(value, str(value))

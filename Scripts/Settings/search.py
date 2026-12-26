@@ -11,8 +11,9 @@ SEARCH_TERMS = {
     "battle_turn_delay": "wait pause delay time seconds battle turn pacing combat speed",
     "player_health_display": "my hp player health hit points number bar healthbar life",
     "battle_details": "basic detailed battle info information stats damage combat details",
+    "battle_log": "hide turn off remove battle combat action log messages text space bigger view arena",
     "battle_short_action_log": "shorten compact battle messages combat log action text",
-    "victory_celebration": "win winning victory reward stars celebration small regular extreme minimal end battle",
+    "victory_celebration": "win winning victory reward stars celebration animation level small normal regular extreme minimal end battle",
     # look and feel
     "number_format": "numbers commas digits thousand million billion compact full k m b rounding",
     "battle_health_display": "enemy hp health hit points healthbar bar number monster life",
@@ -23,7 +24,7 @@ SEARCH_TERMS = {
     "disable_startup_animation": "skip profile selection load active latest current save profile launch menu",
     # sound and music
     "master": "master volume loudness all overall audio sound quiet louder softer",
-    "disable_audio_completely": "mute silent silence disable audio off all sound music",
+    "disable_audio_completely": "mute silent silence disable audio off all sound",
     "music": "music songs soundtrack bgm volume background tunes",
     "sound": "ui menu interface sound effects reward volume clicks buttons",
     "menu_feedback_sounds": "click clicks navigation buttons menu feedback sound toggle beep",
@@ -64,6 +65,10 @@ SEARCH_TERMS = {
     "menu_right": "right arrow navigation menu movement key keyboard binding",
     # saves and developer tools
     "browse_backups": "backup backups count retention automatic autosave manual create delete recover restore preview deleted profiles snapshot archive",
+    "clear_screen_setup": "clear screen setup screensetup window check size frame first start again",
+    "clear_setup": "clear setup welcome first start intro dialogue new save again",
+    "reset_daily": "reset daily day countdown countdowns timer cooldown charges covered trade goblin goods knight gem again",
+    "reset_item_levels": "reset item items weapon weapons gear level levels refinement refine 1 one back",
     "reset_settings": "reset settings default defaults factory restore preferences options keybinds start over",
 }
 

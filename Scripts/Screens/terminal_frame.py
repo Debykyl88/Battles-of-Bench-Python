@@ -1,4 +1,5 @@
 from contextlib import contextmanager, redirect_stdout
+from functools import lru_cache
 import io
 import re
 import sys
@@ -7,6 +8,7 @@ import unicodedata
 _ESCAPE = re.compile(r'\x1b\[[0-9;?]*[A-Za-z]|\x1b#[3456]')
 
 
+@lru_cache(maxsize=1024)
 def cell_width(char):
     if unicodedata.combining(char) or char in ('\ufe0f', '\ufe0e', '\u200d'):
         return 0
@@ -19,7 +21,7 @@ def cell_width(char):
 def fit_text(text, width):
     out, used, index = [], 0, 0
     while index < len(text):
-        match = _ESCAPE.match(text, index)
+        match = _ESCAPE.match(text, index) if text[index] == "\x1b" else None
         if match:
             if match.group().endswith('m'):
                 out.append(match.group())
@@ -102,7 +104,7 @@ def compose_output(text, bounds=(1, 1, 36, 126)):
     cells = {}
     index = 0
     while index < len(text):
-        match = _ESCAPE.match(text, index)
+        match = _ESCAPE.match(text, index) if text[index] == "\x1b" else None
         if match:
             token = match.group()
             if token.endswith('m'):
@@ -142,6 +144,11 @@ def compose_output(text, bounds=(1, 1, 36, 126)):
                     col = int(values[1] or 1)
                 else:
                     col = 1
+            elif token.endswith('X'):
+                count = int(token[2:-1] or 1)
+                if top <= row <= bottom:
+                    for x in range(max(left, col), min(right + 1, col + count)):
+                        cells[row, x] = (' ', style)
             elif token.endswith('K'):
                 mode = token[2:-1]
                 if mode in ('1', '2'):
@@ -201,10 +208,7 @@ def compose_output(text, bounds=(1, 1, 36, 126)):
             out.append('\x1b[0m' + style)
             last_style = style
         out.append(char)
-        if '️' in char:
-            width = max(2, sum((cell_width(c) for c in char)))
-        else:
-            width = sum((cell_width(c) for c in char))
+        width = cell_width(char) if len(char) == 1 else sum(cell_width(c) for c in char)
         last_row, last_col = row, col + width
         # some terminals advance only one cell for emoji presentation symbols.
         # pin the following text so that difference cannot shift the row border.
@@ -223,3 +227,101 @@ def terminal_frame(bounds=(1, 1, 36, 126), synchronized=True):
         output = '\x1b[?2026h' + output + '\x1b[?2026l'
     sys.stdout.write(output)
     sys.stdout.flush()
+
+
+# Absolute cursor moves and disabled autowrap let us use the final cell.
+MAX_ROWS, MAX_COLUMNS = 36, 126
+_TOKENS = re.compile(
+    r'\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)|\x1b\[[0-?]*[ -/]*[@-~]|'
+    r'\x1b#[3456]|\x1b.|[^\x00-\x1f]+|.', re.S
+)
+
+
+class GameViewport:
+    """Track logical overflow across print calls without scrolling the terminal."""
+
+    def __init__(self, rows=MAX_ROWS, columns=MAX_COLUMNS):
+        self.rows = min(rows, MAX_ROWS)
+        self.columns = min(columns, MAX_COLUMNS)
+        self.row = self.col = 1
+        self.double = set()
+        self.pending = ''
+
+    def render(self, text):
+        text = self.pending + text
+        self.pending = ''
+        out = []
+        for match in _TOKENS.finditer(text):
+            token = match.group()
+            if token.startswith('\x1b') and token in ('\x1b', '\x1b[', '\x1b]', '\x1b#'):
+                self.pending = text[match.start():]
+                break
+            if token in ('\n', '\r', '\b', '\t'):
+                if token == '\n':
+                    self.row += 1
+                    self.col = 1
+                elif token == '\r':
+                    self.col = 1
+                elif token == '\t':
+                    self.col += 8 - (self.col - 1) % 8
+                else:
+                    self.col = max(1, self.col - 1)
+            elif token.startswith('\x1b[') and token[-1] in 'HfABCDEFGd' and '?' not in token:
+                args = token[2:-1].split(';')
+                n = max(1, int(args[0] or 1))
+                op = token[-1]
+                if op in 'Hf':
+                    self.row = n
+                    self.col = max(1, int(args[1] or 1)) if len(args) > 1 else 1
+                elif op == 'G':
+                    self.col = n
+                elif op == 'd':
+                    self.row = n
+                elif op in 'CD':
+                    self.col = max(1, self.col + (n if op == 'C' else -n))
+                else:
+                    self.row = max(1, self.row + (n if op in 'BE' else -n))
+                    if op in 'EF':
+                        self.col = 1
+            elif token.startswith('\x1b#'):
+                if self.row <= self.rows:
+                    if token == '\x1b#5':
+                        self.double.discard(self.row)
+                    else:
+                        self.double.add(self.row)
+                    out.append(token)
+                continue
+            elif token in ('\x1b[?7h', '\x1bD', '\x1bE', '\x1bM') or (
+                    token.startswith('\x1b[') and token[-1] in 'STLM'):
+                continue
+            elif token.startswith('\x1b[') and token[-1] in 'KX':
+                remaining = self.columns // (2 if self.row in self.double else 1) - self.col + 1
+                if self.row <= self.rows and remaining > 0:
+                    if token in ('\x1b[1K', '\x1b[2K'):
+                        out.append('\x1b[1K')
+                    if token != '\x1b[1K':
+                        count = int(token[2:-1] or 1) if token.endswith('X') else remaining
+                        out.append(f'\x1b[{min(count, remaining)}X')
+                continue
+            elif token[0] < ' ':
+                if token == '\x1bc':
+                    self.row = self.col = 1
+                    self.double.clear()
+                    out.append(token + '\x1b[?7l')
+                elif token.startswith('\x1b') or token == '\a':
+                    out.append(token)
+                continue
+            else:
+                limit = self.columns // (2 if self.row in self.double else 1)
+                end = 0
+                for index, char in enumerate(token):
+                    width = 2 if token.startswith('\ufe0f', index + 1) else cell_width(char)
+                    self.col += width
+                    if self.col <= limit + 1:
+                        end = index + 1
+                if self.row <= self.rows and end:
+                    out.append(token[:end])
+                continue
+            if self.row <= self.rows and self.col <= self.columns:
+                out.append(f'\x1b[{self.row};{self.col}H')
+        return ''.join(out)

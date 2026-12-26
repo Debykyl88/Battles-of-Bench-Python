@@ -1,6 +1,8 @@
 """Equipment snapshots, stat previews, and saved gear loadouts."""
 
+from collections import OrderedDict
 from contextlib import suppress
+from copy import deepcopy
 import json
 import os
 from pathlib import Path
@@ -31,6 +33,8 @@ STAT_FIELDS = (
     ("Speed", "speed", ""),
 )
 TRANSACTION_PATH = "Items/.equipment-change.json"
+_catalog_items = OrderedDict()
+CATALOG_CACHE_LIMIT = 4096
 
 
 def active_path(slot):
@@ -53,7 +57,17 @@ def gear_catalog():
             if item_id < 1 or path.name != f"item{item_id}.txt":
                 continue
             try:
-                item = api.read_inventory_item(item_id, category)
+                stat = path.stat()
+                version = (stat.st_dev, stat.st_ino, stat.st_size, stat.st_mtime_ns, stat.st_ctime_ns)
+                cached = _catalog_items.pop(path, None)
+                if cached is not None and cached[0] == version:
+                    stored = cached[1]
+                else:
+                    stored = api.read_inventory_item(item_id, category)
+                _catalog_items[path] = version, stored
+                if len(_catalog_items) > CATALOG_CACHE_LIMIT:
+                    _catalog_items.popitem(last=False)
+                item = deepcopy(stored)
             except (OSError, ValueError, TypeError, OverflowError):
                 continue
             if getattr(item, "name", None):

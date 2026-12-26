@@ -1,5 +1,7 @@
 from Scripts.functions import VERSION_LABEL, CHARACTER_MAX_LEVEL
 from Scripts.console_input import key
+from Scripts.Screens.living import backed
+from Scripts.Screens.workshop import den
 from Scripts.Screens.terminal_frame import cell_width, fit_text
 import ast
 import difflib
@@ -144,7 +146,7 @@ TOOL_EXAMPLES = {
     "equip": ["equip /w 12      Equip weapon 12; normal player-level requirements apply.", "equip /w /r      Unequip your weapon.", "equip /g         List all six slots.", "/w weapon · /h helmet · /a armor · /b bracelet · /n necklace · /i ring"],
     "item": ["item /w /g              Read equipped weapon fields.", "item /w /s atk 300      Set its base attack.", 'item /w /s name "Axe"   Rename it. Item delimiters and control characters are rejected.', "Only fields saved by that item format can be edited; use /g to see them."],
     "fragment": ["fragment /a 5    Spawn five random fragments with the game's generator.", "fragment /g      Count saved fragments. Spawn amounts are 1-999."],
-    "setting": ["setting /g                    List editable settings and current values.", "setting /s music 5            Set music to 50%.", "setting /s reduce_motion on   Enable Reduce motion.", 'setting /s profile_menu_theme "Night"', "setting /r music              Restore its default. Locked controls stay locked."],
+    "setting": ["setting /g                    List editable settings and current values.", "setting /s ambient 5          Set ambient sounds to 50%.", "setting /s reduce_motion on   Enable Reduce motion.", 'setting /s profile_menu_theme "Night"', "setting /r ambient            Restore its default. Locked controls stay locked."],
     "bind": ["bind /g                 List actions and keys.", "bind /s attack space    Bind primary attack to Space.", "bind /r attack          Restore its default.", "Reserved keys and conflicts follow the same rules as Settings."],
     "profile": ["profile /l       List profiles; * marks the current one.", "profile /s 2     Switch to occupied slot 2, retaining the outgoing save.", "Player values and equipment reload immediately; the console stays open."],
     "backup": ['backup /c                  Create a manual backup.', 'backup /c "Before edits"   Give the backup a label.', "backup /g                  List manual backup filenames."],
@@ -210,7 +212,7 @@ _CONSOLE_EXPRESSION_OPERATORS = {
 }
 
 
-def _console_expression_player_value(player, name):
+def _player_number(player, name):
     field = _CONSOLE_EXPRESSION_FIELDS.get(name.lower())
     if field is None:
         field = CONSOLE_VARIABLES.get(name.lower())
@@ -274,10 +276,10 @@ def _console_expression_node(node, player):
             return getattr(math, name)
         if name in _CONSOLE_EXPRESSION_FUNCTIONS or name in _CONSOLE_MATH_FUNCTIONS:
             raise ValueError("Math functions must be called with parentheses.")
-        return _console_expression_player_value(player, name)
+        return _player_number(player, name)
     if isinstance(node, ast.Attribute):
         if isinstance(node.value, ast.Name) and node.value.id == "player":
-            return _console_expression_player_value(player, node.attr)
+            return _player_number(player, node.attr)
         if isinstance(node.value, ast.Name) and node.value.id == "math":
             name = node.attr.lower()
             if name in _CONSOLE_MATH_CONSTANTS:
@@ -319,11 +321,7 @@ def _console_expression_node(node, player):
     raise ValueError("That syntax is not allowed in evaluation expressions.")
 
 
-def _evaluate_console_expression_content(source, player):
-    return _evaluate_console_expression_content_at_depth(source, player, 0)
-
-
-def _evaluate_console_expression_content_at_depth(source, player, depth):
+def _eval_expression(source, player, depth):
     if depth > 24:
         raise ValueError("Evaluation expressions may be nested at most 24 levels.")
     pieces = []
@@ -333,7 +331,7 @@ def _evaluate_console_expression_content_at_depth(source, player, depth):
             end = _console_expression_group_end(source, index)
             if end is None:
                 raise _IncompleteConsoleExpression("Close the evaluation expression with ].")
-            nested = _evaluate_console_expression_content_at_depth(source[index + 1:end], player, depth + 1)
+            nested = _eval_expression(source[index + 1:end], player, depth + 1)
             pieces.append("(" + str(nested) + ")")
             index = end + 1
             continue
@@ -368,10 +366,10 @@ def _evaluate_console_expression_content_at_depth(source, player, depth):
 
 def evaluate_console_expression(source, player):
     """Evaluate a bracket expression using numeric player values and safe math."""
-    return _evaluate_console_expression_content(source, player)
+    return _eval_expression(source, player, 0)
 
 
-def _format_console_expression_value(value):
+def _format_number(value):
     if isinstance(value, float) and value.is_integer():
         return str(int(value))
     return str(value)
@@ -437,7 +435,7 @@ def console_tokens(text, player=None):
                 try:
                     resolved = evaluate_console_expression(raw[1:-1], player)
                     token["resolved_value"] = resolved
-                    token["value"] = _format_console_expression_value(resolved)
+                    token["value"] = _format_number(resolved)
                 except _IncompleteConsoleExpression as error:
                     token["state"] = "incomplete"
                     token["expression_incomplete"] = True
@@ -2243,6 +2241,7 @@ def _console_syntax_hint(analysis, command_input, suggestions, setting):
 @console_undo_keys()
 @console_terminal_cursor()
 @console_history_keys()
+@backed(den, pace=1 / 6)
 def internal_modify_beta():
     from Scripts.Screens.main_menu import mainmenu
     from Scripts.functions import bold, cls, game, player, reset, rgback, setting, shine, unbold, visible_len, x7, xa, xb, xb8, xe, xf, xlred, xlyellow
@@ -2311,7 +2310,7 @@ def internal_modify_beta():
         preview_widths = {}
         for token in analysis["tokens"]:
             if (token.get("placeholder") or token.get("expression")) and "resolved_value" in token:
-                preview = _format_console_expression_value(token["resolved_value"])
+                preview = _format_number(token["resolved_value"])
                 preview_widths[token["start"]] = sum(cell_width(char) for char in "=" + preview)
                 if token["end"] < cursor:
                     used += preview_widths[token["start"]]
@@ -2347,7 +2346,7 @@ def internal_modify_beta():
             if (active_token and index + 1 == active_token["end"]
                     and (active_token.get("placeholder") or active_token.get("expression"))
                     and "resolved_value" in active_token and active_token["start"] >= start):
-                preview = _format_console_expression_value(active_token["resolved_value"])
+                preview = _format_number(active_token["resolved_value"])
                 styled.append(x7 + xb8 + "=" + xlyellow + bold + preview + unbold)
         if command_input:
             hint = _console_syntax_hint(analysis, command_input, suggestions, setting)
@@ -2426,7 +2425,7 @@ def internal_modify_beta():
             frame.append(f"\x1b[34;{3 + used}H")
         sys.stdout.write("".join(frame))
         sys.stdout.flush()
-        pressed = key(timeout=.05, mouse=False)
+        pressed = key(timeout=.08, mouse=False)
         if not isinstance(pressed, str):
             continue
         event = pressed.lower()

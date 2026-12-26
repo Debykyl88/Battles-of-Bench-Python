@@ -1,3 +1,5 @@
 pygame
 mutagen
 numpy
+sounddevice
+pedalboard

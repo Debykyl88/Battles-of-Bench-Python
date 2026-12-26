@@ -31,6 +31,16 @@ def set_scroll_sensitivity(value):
         _scroll_progress = 0
 
 
+# While a scene moves behind a screen, this draws what is due and returns how
+# long the next picture may wait, or None when nothing moves.
+idle_painter = None
+# Called after a key or a click, so its result is shown without waiting.
+answer = None
+_hovering = _stepping = False
+# Keys that only move a selection.
+STEPS = {"up", "down", "left", "right", "tab", "shift/tab"}
+
+
 def _deliver_event(event):
     global _scroll_progress
     if _scroll_sensitivity == 10 or not isinstance(event, dict) or event.get("event") != "wheel":
@@ -358,7 +368,15 @@ def _extract_posix_event(buffer):
 
             if final == "~":
                 fields = parameters.split(";")
-                key_name = {"1": "home", "7": "home", "4": "end", "8": "end", "3": "delete", "5": "pageup", "6": "pagedown"}.get(fields[0])
+                if fields[0] == "27" and len(fields) == 3:
+                    try:
+                        character = chr(int(fields[2]))
+                    except (ValueError, OverflowError):
+                        return _IGNORED
+                    if character in ("\r", "\n"):
+                        character = "enter"
+                    return _posix_modifier_prefix(fields[1]) + character.lower() if character.isprintable() else _IGNORED
+                key_name = {"1": "home", "7": "home", "4": "end", "8": "end", "3": "delete", "5": "pageup", "6": "pagedown", "24": "f12"}.get(fields[0])
                 if key_name:
                     prefix = _posix_modifier_prefix(fields[1]) if len(fields) > 1 else ""
                     return prefix + key_name
@@ -614,6 +632,7 @@ if os.name == "nt":
         special = {
             0x21: "pageup",
             0x22: "pagedown",
+            0x7B: "f12",
             VK_LEFT: "left",
             VK_RIGHT: "right",
             VK_UP: "up",
@@ -754,7 +773,7 @@ if os.name == "nt":
                 else:
                     _event_queue.append(parsed)
 
-    def key(timeout=None, mouse=False, hover=False, shortcuts=False):
+    def _read_key(timeout=None, mouse=False, hover=False, shortcuts=False):
         """Return one key/mouse event, or ``"TIMEOUT"`` when none arrives."""
         global _stdin_handle
 
@@ -773,6 +792,8 @@ if os.name == "nt":
                     continue
                 if _deliver_event(event):
                     return event
+                _set_mouse_mode(mouse)
+                _mouse_hover_enabled = mouse and hover
             if polled and deadline is not None and time.monotonic() >= deadline:
                 return "TIMEOUT"
             milliseconds = INFINITE if deadline is None else max(0, math.ceil((deadline - time.monotonic()) * 1000))
@@ -839,6 +860,12 @@ else:
         # output processing (notably ONLCR) that keeps printed newlines aligned
         # on macOS terminals. Full raw mode disables that output translation.
         tty.setcbreak(descriptor, termios.TCSANOW)
+        # Darwin's extended line discipline consumes Ctrl+O as VDISCARD
+        # even in cbreak mode. Keep signals and newline handling, but give
+        # extended editing shortcuts to the game.
+        attributes = termios.tcgetattr(descriptor)
+        attributes[3] &= ~(termios.IEXTEN | getattr(termios, "FLUSHO", 0))
+        termios.tcsetattr(descriptor, termios.TCSANOW, attributes)
 
     def _set_mouse_mode(enable, hover=False):
         """Toggle basic, drag, and SGR-coordinate mouse reporting."""
@@ -862,6 +889,10 @@ else:
                 pass
         _posix_mouse_enabled = mode
 
+    # A moving mouse reports far more often than a screen can usefully redraw.
+    # Positions closer together than this are merged into the newest one.
+    HOVER_INTERVAL = 1 / 30
+    _hover_delivered = 0.0
     _posix_shortcuts_enabled = False
 
     def _set_shortcut_mode(enable):
@@ -898,16 +929,19 @@ else:
 
     atexit.register(_restore_console)
 
-    def _queued_event(mouse):
+    def _queued_event(mouse, hover=False):
+        global _mouse_hover_enabled
         while _event_queue:
             event = _event_queue.popleft()
             if isinstance(event, dict) and (not mouse or (event.get("event") == "move" and not _mouse_hover_enabled)):
                 continue
             if _deliver_event(event):
                 return event
+            _set_mouse_mode(mouse, hover=hover)
+            _mouse_hover_enabled = mouse and hover
         return None
 
-    def key(timeout=None, mouse=False, hover=False, shortcuts=False):
+    def _read_key(timeout=None, mouse=False, hover=False, shortcuts=False):
         """Return one key/mouse event, or ``"TIMEOUT"`` when none arrives."""
         try:
             descriptor = sys.stdin.fileno()
@@ -916,11 +950,11 @@ else:
 
         _ensure_raw_mode(descriptor)
         _set_mouse_mode(mouse, hover=hover)
-        _set_shortcut_mode(shortcuts)
-        global _mouse_hover_enabled, _posix_escape_started
+        _set_shortcut_mode(True)
+        global _mouse_hover_enabled, _posix_escape_started, _hover_delivered
         _mouse_hover_enabled = mouse and hover
 
-        queued = _queued_event(mouse)
+        queued = _queued_event(mouse, hover)
         if queued is not None:
             return queued
 
@@ -928,10 +962,25 @@ else:
         deadline = None if timeout is None else start + max(0.0, float(timeout))
         escape_deadline = None
         immediate_poll_pending = timeout is not None and float(timeout) <= 0
+        held = None
 
         try:
             while True:
                 event = _extract_posix_event(_posix_input_buffer)
+                if held is not None and event is _NEED_MORE:
+                    # Wait for a newer position, but never past the next frame.
+                    until = _hover_delivered + HOVER_INTERVAL
+                    if deadline is not None:
+                        until = min(until, deadline)
+                    now = time.monotonic()
+                    if now < until and select.select([descriptor], [], [], until - now)[0]:
+                        incoming = os.read(descriptor, 4096)
+                        if not incoming:
+                            raise EOFError("Standard input closed")
+                        _posix_input_buffer.extend(incoming)
+                        continue
+                    _hover_delivered = time.monotonic()
+                    return held
                 if event is not _NEED_MORE:
                     escape_deadline = None
                     _posix_escape_started = None
@@ -939,8 +988,19 @@ else:
                         continue
                     if isinstance(event, dict) and (not mouse or (event.get("event") == "move" and not _mouse_hover_enabled)):
                         continue
+                    if isinstance(event, dict) and event.get("event") == "move":
+                        if held is not None or time.monotonic() - _hover_delivered < HOVER_INTERVAL:
+                            held = event
+                            continue
+                        _hover_delivered = time.monotonic()
+                    elif held is not None:
+                        # A click or key follows the newest position at once.
+                        _event_queue.append(event)
+                        return held
                     if _deliver_event(event):
                         return event
+                    _set_mouse_mode(mouse, hover=hover)
+                    _mouse_hover_enabled = mouse and hover
                     continue
 
                 now = time.monotonic()
@@ -989,3 +1049,39 @@ else:
             # calls. Restoring it here creates a window where macOS echoes a
             # key or mouse report at the current cursor position.
             pass
+
+
+def hovering():
+    """Whether the latest input was only the mouse moving."""
+    return _hovering
+
+
+def browsing():
+    """Whether the latest input only moved a selection, with the mouse, the wheel or the arrow keys."""
+    return _hovering or _stepping
+
+
+def key(timeout=None, mouse=False, hover=False, shortcuts=False):
+    """Return one key/mouse event, or ``"TIMEOUT"`` when none arrives."""
+    global _hovering, _stepping
+
+    event = _wait_for_key(timeout, mouse, hover, shortcuts)
+    _hovering = isinstance(event, dict) and event.get("event") == "move"
+    _stepping = event.get("event") == "wheel" if isinstance(event, dict) else str(event).lower() in STEPS
+    if answer is not None and event != "TIMEOUT" and not _hovering:
+        answer()
+    return event
+
+
+def _wait_for_key(timeout, mouse, hover, shortcuts):
+    if idle_painter is None:
+        return _read_key(timeout, mouse, hover, shortcuts)
+    deadline = None if timeout is None else time.monotonic() + max(0.0, float(timeout))
+    while True:
+        wait = idle_painter()
+        if deadline is not None:
+            left = max(0.0, deadline - time.monotonic())
+            wait = left if wait is None else min(wait, left)
+        event = _read_key(wait, mouse, hover, shortcuts)
+        if event != "TIMEOUT" or deadline is not None and time.monotonic() >= deadline:
+            return event

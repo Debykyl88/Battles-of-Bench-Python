@@ -304,12 +304,12 @@ def draw_backup_pane(tab, entries, selected, preview, focus, count, pending, mes
 
 def browse_backups():
     from Scripts.functions import (
-        PROJECT_ROOT, bind, d, game, getx, menu_navigation_key, profiles, setting, settings_editor, sound,
+        PROJECT_ROOT, bind, d, game, read_terminal_input, menu_navigation_key, profiles, setting, settings_editor, sound,
     )
 
     from Scripts.Screens.house import house
     from Scripts.Settings.schema import CATEGORY_SOUNDS
-    from Scripts.Settings.screen import open_settings_search, run_settings_action, settings2
+    from Scripts.Settings.screen import open_settings_search, run_settings_action, settings_screen
 
     category_scroll = d.settings_category_scroll
     sidebar_focused = d.settings_selection == "category"
@@ -425,7 +425,7 @@ def browse_backups():
                 d.settings_scroll = 0
                 d.settings_category_manual_scroll = False
                 sound(CATEGORY_SOUNDS[category])
-                game.goto = settings2
+                game.goto = settings_screen
                 return
             elif clicked and (clicked_tab := tab_at(x, y, len(TABS))) is not None:
                 next_tab = clicked_tab
@@ -526,7 +526,7 @@ def browse_backups():
                 d.settings_scroll = 0
                 sound("map_switch3" if event == "up" else "map_switch2")
                 sound(CATEGORY_SOUNDS[d.settings_category - 1])
-                game.goto = settings2
+                game.goto = settings_screen
                 return
             if sidebar_focused and event in ("enter", bind.confirm.lower(), "space", "right"):
                 sidebar_focused = False
@@ -571,7 +571,7 @@ def browse_backups():
             if event in ("up", "down"):
                 focus = max(0, min(len(CREATE_ROWS) - 1, focus + (-1 if event == "up" else 1)))
             elif activate and focus == 0:
-                name = getx(34, TAB_COL, "Backup name (optional): ", max_len=55,
+                name = read_terminal_input(34, TAB_COL, "Backup name (optional): ", max_len=55,
                             allow_none=True, cancelable=True, empty_value="")
                 if name is not None:
                     try:

@@ -5,7 +5,7 @@ from Scripts.Settings.appearance import SETTINGS as APPEARANCE_SETTINGS
 from Scripts.Settings.battles import SETTINGS as BATTLE_SETTINGS
 from Scripts.Settings.inventory import SETTINGS as INVENTORY_SETTINGS
 from Scripts.Settings.keybinds import SETTINGS as KEYBIND_SETTINGS
-from Scripts.Settings.sound import SETTINGS as SOUND_SETTINGS
+from Scripts.Settings.sound import MUSIC_SETTINGS, SETTINGS as SOUND_SETTINGS
 from Scripts.Settings.controls import SETTINGS as CONTROL_SETTINGS
 from Scripts.Settings.save_data import BACKUP_COUNT, SETTINGS as SAVE_SETTINGS
 from Scripts.Settings.developer import SETTINGS as DEVELOPER_SETTINGS
@@ -16,7 +16,7 @@ from Scripts.Settings.experimental import SETTINGS as EXPERIMENTAL_SETTINGS
 # key bindings follow choice controls; actions always finish a page.
 SETTING_TYPE_ORDER = {"slider": 0, "bool": 1, "choice": 2, "keybind": 3, "action": 4}
 
-CATEGORY_NAMES = ["Battles", "Controls", "Look & feel", "Sound & music",
+CATEGORY_NAMES = ["Battles", "Controls", "Look & feel", "Sound",
                   "Accessibility", "Inventory", "Save & data", "Developer", "Experimental"]
 CATEGORY_ICONS = ["◆", "⌘", "◐", "◇", "∴", "▦", "▣", "›", "⚗"]
 CATEGORY_DESCRIPTIONS = [
@@ -37,7 +37,7 @@ CATEGORY_SOUNDS = ["setting_battles", "setting_keybinds", "settings_graphics",
 # screen indices are one-based; search result indices are zero-based.
 BATTLE_CATEGORY = CATEGORY_NAMES.index("Battles") + 1
 CONTROLS_CATEGORY = CATEGORY_NAMES.index("Controls") + 1
-SOUND_CATEGORY = CATEGORY_NAMES.index("Sound & music") + 1
+SOUND_CATEGORY = CATEGORY_NAMES.index("Sound") + 1
 
 SETTINGS_PAGES = [
     sorted(page, key=lambda item: SETTING_TYPE_ORDER[item["type"]])
@@ -88,6 +88,7 @@ PERSISTENT_DEFAULTS = {
 
 # keep navigation defaults for older saves; these are no longer editable settings.
 PERSISTENT_DEFAULTS.update(menu_up="w", menu_down="s", menu_left="a", menu_right="d")
+PERSISTENT_DEFAULTS.update(MUSIC_SETTINGS)
 
 KEYBIND_DEFAULTS = {
     item["attr"]: item["default"]

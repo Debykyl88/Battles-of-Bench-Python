@@ -1,4 +1,5 @@
 """Complete Settings navigation, rendering, editing actions and search interface."""
+from Scripts.Settings.experimental import clear_setup_file, reset_daily, reset_item_levels
 from Scripts.Settings.schema import CATEGORY_DESCRIPTIONS
 from Scripts.Settings.schema import CATEGORY_ICONS
 from Scripts.Settings.schema import CATEGORY_NAMES
@@ -8,6 +9,7 @@ from Scripts.Settings.schema import (
 from Scripts.Settings.text import SIMPLE_DESCRIPTIONS
 from Scripts.Settings.dropdown import choice_description
 from Scripts.Settings.sound import choose_house_music
+from Scripts.Settings.inventory import inventory_sort_order_label
 from Scripts.Settings.key_labels import settings_key_label, settings_key_text
 from Scripts.Settings.tabs import (
     CATEGORY_TABS, draw_tab_bar, setting_tab, settings_category_accent, tab_at, tab_page,
@@ -21,7 +23,10 @@ from Scripts.Settings.editor import format_setting_value
 from Scripts.console_input import key
 from Scripts.Settings.editor import setting_index_at
 from Scripts.Settings.editor import setting_is_off
+from Scripts.Settings.editor import slider_label_width_for_page
 from Scripts.Settings.editor import slider_step_count
+from Scripts.Screens.living import living, notes
+from Scripts.Screens.workshop import workshop
 from Scripts.Screens.terminal_frame import cell_width, fit_text, render_ansi_title, terminal_frame
 import sys
 import time
@@ -59,6 +64,18 @@ def setting_description(item):
 
 
 def settings():
+    from Scripts.functions import d, game
+
+    # The first picture of the workshop already needs a category.
+    d.settings_category = 1
+    with living(workshop) as room:
+        _open_settings()
+        # The pages hand over to each other. They stay in one room until the player leaves.
+        while room is not None and game.goto in (settings_screen, settings_search):
+            game.goto()
+
+
+def _open_settings():
     from Scripts.functions import (
         cls, d, game, move, rgb, setting, settings_editor, x7, xlred,
     )
@@ -86,8 +103,7 @@ def settings():
     d.settings_title_frame = None
     accent_rgb = settings_category_accent(1)
     draw_settings_title(accent_rgb)
-    move(7, 1)
-    print(f"""{x7}╭───────────────────┬────────────────────────────────────────────────────────────────────────────────────────────────────────╮
+    frame = f"""{x7}╭───────────────────┬────────────────────────────────────────────────────────────────────────────────────────────────────────╮
 │                   │                                                                                                        │
 │                   │                                                                                                        │
 │                   │                                                                                                        │
@@ -117,19 +133,22 @@ def settings():
 {xlred}│                   {x7}│                                                                          │                             │
 {xlred}│                   {x7}│{x7}                                                                          │                             │
 {xlred}╰───────────────────{x7}┴{x7}──────────────────────────────────────────────────────────────────────────┴─────────────────────────────╯
-""".strip(),end="",flush=True)
+""".strip()
+    # Address each full-width row directly, including the bottom border.
+    output = [f"\033[{row};1H{line}" for row, line in enumerate(frame.splitlines(), start=7)]
+    print("".join(output), end="", flush=True)
     back_hint = f"{setting.back.upper()}/Esc"
     if getattr(setting, "mouse_controls", False):
         back_hint = f"Click or {back_hint}"
     draw_settings_back("Back to house", back_hint, rgb(*accent_rgb))
     
-    game.goto = settings2
+    game.goto = settings_screen
     return
 
 
 def run_settings_action(item):
     from Scripts.functions import (
-        blank, d, draw_box_text, getx, reset, setting, settings_editor, sound, xf,
+        blank, d, draw_box_text, read_terminal_input, reset, setting, settings_editor, sound, xf,
     )
 
 
@@ -137,7 +156,7 @@ def run_settings_action(item):
     blank(32, 23, 35, 94)
     if item["attr"] == "reset_settings":
         draw_box_text(f"{xf}Wipe your settings and key binds? Type YES if you're sure.{reset}", 32, 23, 33, 94)
-        answer = getx(34, 23, prompt="Confirm: ", max_len=3, allow_none=True)
+        answer = read_terminal_input(34, 23, prompt="Confirm: ", max_len=3, allow_none=True)
         if (answer or "").strip().lower() != "yes":
             settings_editor.message = "Reset cancelled."
             return
@@ -146,6 +165,27 @@ def run_settings_action(item):
         settings_editor.message = "All settings reset to defaults."
         sound("REFRESH_AUDIO")
         sound("map_switch3")
+        return
+    try:
+        if item["attr"] in ("clear_screen_setup", "clear_setup"):
+            check = item["attr"] == "clear_screen_setup"
+            clear_setup_file("screensetup" if check else "setup")
+            settings_editor.message = f"The {'window check' if check else 'welcome'} shows again at the next start."
+            sound("map_switch3")
+        elif item["attr"] == "reset_daily":
+            settings_editor.message = "Every daily charge is back." if reset_daily() else "Nothing was used today, so every charge is still there."
+            sound("map_switch3")
+        elif item["attr"] == "reset_item_levels":
+            draw_box_text(f"{xf}Put every item back to level 1? Type YES if you're sure.{reset}", 32, 23, 33, 94)
+            answer = read_terminal_input(34, 23, prompt="Confirm: ", max_len=3, allow_none=True)
+            if (answer or "").strip().lower() != "yes":
+                settings_editor.message = "Reset cancelled."
+                return
+            changed, unreadable = reset_item_levels()
+            settings_editor.message = f"{changed} item{'' if changed == 1 else 's'} reset." + (f" {unreadable} could not be read." if unreadable else "")
+            sound("map_switch3")
+    except (OSError, ValueError) as error:
+        settings_editor.message = f"That did not work: {error}"
 
 
 def open_settings_search():
@@ -224,7 +264,7 @@ def settings_search_visit(category, index):
     d.settings_scroll = max(0, index - 3)
     d.settings_manual_scroll = False
     sound("map_right")
-    game.goto = settings2
+    game.goto = settings_screen
 
 
 def settings_search():
@@ -358,21 +398,18 @@ def settings_search():
                     d.settings_selection = selection
                     d.settings_category_manual_scroll = False
                     d.settings_hover_attr = None
-                    game.goto = settings2
+                    game.goto = settings_screen
                     return
                 if col - 1 <= k.get("x", -1) <= col + width and 7 <= k.get("y", -1) <= 9:
                     focus = 0
                     caret = max(0, min(len(query), text_start + k["x"] + 1 - input_col))
                     continue
                 index = setting_index_at(k["x"], k["y"], len(visible), col, 11, width, 3)
-                if index is not None:
-                    focus = scroll + index + 1
-                    d.settings_search_focus = focus
-                    category = visible[index][1]
-                    setting_index = visible[index][2]
-                    settings_search_visit(category, setting_index)
-                    return
-                continue
+                if index is None:
+                    continue
+                focus = scroll + index + 1
+                d.settings_search_focus = focus
+                k = "enter"
 
             if k in ("ctrl/f", "cmd/f", "command/f", "super/f", "meta/f"):
                 focus = 0
@@ -391,7 +428,7 @@ def settings_search():
                     d.settings_selection = selection
                     d.settings_category_manual_scroll = False
                     d.settings_hover_attr = None
-                    game.goto = settings2
+                    game.goto = settings_screen
                     return
             elif k == "down":
                 focus = min(len(results), focus + 1)
@@ -431,6 +468,8 @@ def settings_search():
 
 
 def draw_settings_title(accent_rgb):
+    if notes() is not None:
+        return
     from Scripts.functions import d, move, reset
 
     columns = shutil.get_terminal_size(fallback=(126, 36)).columns
@@ -500,7 +539,7 @@ def draw_settings_controls(help_lines, accent):
         print(f"{reset}{x7}│ {reset}{fit_text(text, 27)}{reset}{x7} │{reset}", end="")
 
 
-def settings2():
+def settings_screen():
 
     from Scripts.Screens.house import house
     from Scripts.functions import (
@@ -509,6 +548,10 @@ def settings2():
         sound, unbold, visible_len, x7, x8, xf, xlred,
     )
 
+
+    # Previous screens can leave terminal rows in double-height mode.
+    # Reset line geometry before placing the settings controls.
+    print("".join(f"\033[{row};1H\033#5" for row in range(7, 37)), end="")
 
     category = d.settings_category
     tab_labels = CATEGORY_TABS.get(category)
@@ -623,15 +666,7 @@ def settings2():
             and not getattr(d, "settings_slider_dragging", False)
         )
 
-        slider_label_width = 3
-        for slider_item in page:
-            if slider_item["type"] != "slider":
-                continue
-            for index in range(slider_step_count(slider_item) + 1):
-                possible = slider_item["min"] + index * slider_item.get("step", 1)
-                if isinstance(possible, float):
-                    possible = round(possible, 6)
-                slider_label_width = max(slider_label_width, len(format_setting_value(slider_item, possible)))
+        slider_label_width = slider_label_width_for_page(page)
 
         def draw_description_line(row, text, color=xf, strong=False):
             text = str(text).replace("\n", " ")
@@ -640,31 +675,11 @@ def settings2():
             move(row, 23)
             print(f"{reset}{color}{bold if strong else unbold}{text:<72}{reset}", end="")
 
-        def inventory_sort_order_label(value):
-            sorting = getattr(setting, "inventory_sorting", "Name")
-            if not getattr(setting, "sort_items_automatically", True):
-                return "Sorting off"
-            labels = {
-                "Level": {
-                    "Ascending": "1 → 100",
-                    "Descending": "100 → 1",
-                },
-                "Name": {
-                    "Ascending": "A → Z",
-                    "Descending": "Z → A",
-                },
-                "Rarity": {
-                    "Ascending": "Common first",
-                    "Descending": "Divine first",
-                },
-            }
-            return labels.get(sorting, {}).get(value, str(value))
-
         def choice_options(item):
             options = []
             for choice in item.get("choices", []):
                 if item["attr"] == "inventory_sort_order":
-                    label = inventory_sort_order_label(choice)
+                    label = inventory_sort_order_label(setting, choice)
                 else:
                     label = format_setting_value(item, choice)
                 options.append((choice, label))
@@ -752,7 +767,7 @@ def settings2():
             else:
                 display_value = format_setting_value(item, value)
                 if item["attr"] == "inventory_sort_order":
-                    display_value = inventory_sort_order_label(value)
+                    display_value = inventory_sort_order_label(setting, value)
                 width = max(3, len(str(display_value)))
             return x >= SETTINGS_COL + BOX_WIDTH - width - 1
 
@@ -850,7 +865,7 @@ def settings2():
             ):
                 value = "Sorting off"
             if item["attr"] == "inventory_sort_order":
-                value = inventory_sort_order_label(raw_value)
+                value = inventory_sort_order_label(setting, raw_value)
 
             row = setting_row(visible_index)
             is_selected = (
@@ -1032,7 +1047,7 @@ def settings2():
     if getattr(d, "settings_edit_flash", False):
         d.settings_edit_flash = False
         time.sleep(0.18)
-        game.goto = settings2
+        game.goto = settings_screen
         return
 
     def switch_tab(index):
@@ -1049,7 +1064,7 @@ def settings2():
         d.settings_hover_attr = None
         d.settings_audio_test_until = 0
         sound("map_switch2" if index >= active_tab else "map_switch3")
-        game.goto = settings2
+        game.goto = settings_screen
 
     # handle settings input
     while True:
@@ -1075,7 +1090,7 @@ def settings2():
                 if getattr(d, "settings_unavailable_until", 0):
                     if time.monotonic() >= d.settings_unavailable_until:
                         d.settings_unavailable_until = 0
-                    game.goto = settings2
+                    game.goto = settings_screen
                     return
                 if test_audio_visible and getattr(d, "settings_audio_test_until", 0):
                     draw_test_audio()
@@ -1101,7 +1116,7 @@ def settings2():
                                 switch_tab(index)
                             else:
                                 sound("map_left")
-                                game.goto = settings2
+                                game.goto = settings_screen
                             return
                     else:
                         continue
@@ -1127,7 +1142,7 @@ def settings2():
                     forward = direction in ("down", "right")
                     settings_editor.handle_key("right" if forward else "left")
                     sound("map_switch2" if forward else "map_switch3")
-                game.goto = settings2
+                game.goto = settings_screen
                 return
 
             if isinstance(k, str) and k.lower() in ("ctrl/f", "cmd/f", "command/f", "super/f", "meta/f"):
@@ -1158,7 +1173,7 @@ def settings2():
                             settings_editor.commit()
                             if d.settings_category == SOUND_CATEGORY:
                                 sound("REFRESH_AUDIO")
-                            game.goto = settings2
+                            game.goto = settings_screen
                             return
                     continue
                 if tab_labels and mouse_event == "down" and k.get("button") == "left":
@@ -1183,7 +1198,7 @@ def settings2():
                             if k["button"] == "left":
                                 settings_editor.begin(item, setting)
                                 sound("map_right")
-                            game.goto = settings2
+                            game.goto = settings_screen
                             return
                     continue
                 if mouse_event == "move":
@@ -1191,7 +1206,7 @@ def settings2():
                     hovered = visible_page[index]["attr"] if index is not None else None
                     if hovered != getattr(d, "settings_hover_attr", None):
                         d.settings_hover_attr = hovered
-                        game.goto = settings2
+                        game.goto = settings_screen
                         return
                     continue
                 if mouse_event == "up" and k.get("button") == "left":
@@ -1205,7 +1220,7 @@ def settings2():
                         d.settings_category_scroll = new_scroll
                         d.settings_category_manual_scroll = True
                         sound("map_switch3" if direction < 0 else "map_switch2")
-                        game.goto = settings2
+                        game.goto = settings_screen
                         return
                     continue
                 dragging_categories = getattr(d, "settings_category_scrollbar_dragging", False)
@@ -1219,7 +1234,7 @@ def settings2():
                     d.settings_category_scroll = max(0, min(category_max_scroll, round((position - grab) * category_max_scroll / max(1, category_thumb_travel))))
                     d.settings_category_manual_scroll = True
                     d.settings_category_scrollbar_dragging = True
-                    game.goto = settings2
+                    game.goto = settings_screen
                     return
                 if mouse_event == "down":
                     d.settings_category_scrollbar_dragging = False
@@ -1236,7 +1251,7 @@ def settings2():
                     grab = getattr(d, "settings_scrollbar_grab", thumb_height // 2)
                     d.settings_scroll = max(0, min(max_scroll, round((position - grab) * max_scroll / max(1, thumb_travel))))
                     d.settings_manual_scroll = True
-                    game.goto = settings2
+                    game.goto = settings_screen
                     return
                 if mouse_event == "down":
                     d.settings_scrollbar_dragging = False
@@ -1260,7 +1275,7 @@ def settings2():
                     d.settings_cursor = len(page) + 1
                     d.settings_audio_test_until = time.monotonic() + 0.45
                     sound("sound_test")
-                    game.goto = settings2
+                    game.goto = settings_screen
                     return
                 if (
                     mouse_event == "down"
@@ -1331,7 +1346,7 @@ def settings2():
                             d.settings_scroll = new_scroll
                             d.settings_manual_scroll = True
                             sound("map_switch3" if wheel_up else "map_switch2")
-                            game.goto = settings2
+                            game.goto = settings_screen
                             return
                         continue
 
@@ -1374,7 +1389,7 @@ def settings2():
                         continue
                     if settings_editor.active and settings_editor.item is hovered:
                         settings_editor.set_value(new_value)
-                        game.goto = settings2
+                        game.goto = settings_screen
                         return
                     setattr(setting, hovered["attr"], new_value)
                     setting.save()
@@ -1387,7 +1402,7 @@ def settings2():
                         play_boolean_toggle_sound(new_value)
                     else:
                         sound("map_switch2" if direction > 0 else "map_switch3")
-                    game.goto = settings2
+                    game.goto = settings_screen
                     return
 
                 if mouse_event == "up" and k.get("button") in ("left", "right"):
@@ -1408,7 +1423,7 @@ def settings2():
                         d.settings_slider_dragging = False
                         d.settings_selection = "setting"
                         d.settings_cursor = len(page) + 1
-                        game.goto = settings2
+                        game.goto = settings_screen
                         return
                     right_clicked_index = setting_index_at(
                         k["x"], k["y"], len(visible_page),
@@ -1423,7 +1438,7 @@ def settings2():
                         d.settings_slider_dragging = False
                         d.settings_selection = "setting"
                         d.settings_cursor = d.settings_scroll + right_clicked_index + 1
-                        game.goto = settings2
+                        game.goto = settings_screen
                         return
                     continue
 
@@ -1451,7 +1466,7 @@ def settings2():
                                 settings_editor.commit()
                             d.settings_selection = "setting"
                             d.settings_cursor = clicked_index + 1
-                            game.goto = run_settings_action(clicked) or settings2
+                            game.goto = run_settings_action(clicked) or settings_screen
                             return
                         same_active_setting = (
                             settings_editor.active
@@ -1465,7 +1480,7 @@ def settings2():
                             d.settings_selection = "setting"
                             d.settings_cursor = clicked_index + 1
                             show_unavailable(clicked)
-                            game.goto = settings2
+                            game.goto = settings_screen
                             return
 
                         if clicked["type"] == "choice" and not owner.setting_is_locked(clicked["attr"]):
@@ -1475,7 +1490,7 @@ def settings2():
                             d.settings_cursor = clicked_index + 1
                             settings_editor.begin(clicked, owner)
                             sound("map_right")
-                            game.goto = settings2
+                            game.goto = settings_screen
                             return
 
                         if (
@@ -1516,7 +1531,7 @@ def settings2():
                                         selected=True,
                                     )
                                     continue
-                                game.goto = settings2
+                                game.goto = settings_screen
                                 return
 
                         if mouse_event == "double":
@@ -1548,7 +1563,7 @@ def settings2():
                                 sound("REFRESH_AUDIO")
                             play_boolean_toggle_sound(new_value)
                             d.settings_click_sound = True
-                            game.goto = settings2
+                            game.goto = settings_screen
                             return
 
                         if (
@@ -1565,7 +1580,7 @@ def settings2():
                         d.settings_cursor = clicked_index + 1
                         if clicked["type"] in ("slider", "bool") and not owner.setting_is_locked(clicked["attr"]):
                             settings_editor.clear()
-                            game.goto = settings2
+                            game.goto = settings_screen
                             return
                         result = settings_editor.begin(clicked, owner)
                         sound(
@@ -1573,7 +1588,7 @@ def settings2():
                             if result in ("disabled", "locked")
                             else "map_right"
                         )
-                        game.goto = settings2
+                        game.goto = settings_screen
                         return
 
                     if mouse_event == "down":
@@ -1600,7 +1615,7 @@ def settings2():
                             )
                             sound(direction_sound)
                             sound(sounds_list[d.settings_category - 1])
-                            game.goto = settings2
+                            game.goto = settings_screen
                             return
                 continue
             else:
@@ -1620,7 +1635,7 @@ def settings2():
                     d.settings_slider_dragging = False
                     settings_editor.message = "All keybinds reset to defaults."
                     sound("map_switch3")
-                    game.goto = settings2
+                    game.goto = settings_screen
                     return
 
                 if settings_editor.active:
@@ -1643,7 +1658,7 @@ def settings2():
                                 d.settings_cursor + 1,
                             )
                         d.settings_selection = "setting"
-                        game.goto = settings2
+                        game.goto = settings_screen
                         return
 
                     edit_key = k
@@ -1671,7 +1686,7 @@ def settings2():
                         sound("map_switch3" if edit_key.lower() in ("left", "a") else "map_switch2")
                         if settings_editor.item.get("display") in SLIDER_DISPLAYS:
                             if not focused_visible:
-                                game.goto = settings2
+                                game.goto = settings_screen
                                 return
                             focused_row = (
                                 SETTINGS_ROW
@@ -1687,7 +1702,7 @@ def settings2():
                             continue
                     elif result == "ignored":
                         continue
-                    game.goto = settings2
+                    game.goto = settings_screen
                     return
                 if is_keybind_grid and d.settings_selection == "setting" and k.lower() in ("left", "right", "up", "down"):
                     neighbor = neighboring_tile(tiles, d.settings_cursor - 1, k.lower())
@@ -1695,7 +1710,7 @@ def settings2():
                         settings_editor.message = ""
                         d.settings_cursor = neighbor + 1
                         sound("map_switch3" if k.lower() in ("left", "up") else "map_switch2")
-                        game.goto = settings2
+                        game.goto = settings_screen
                         return
                     if k.lower() != "left":
                         sound("map_switch2_end" if k.lower() in ("right", "down") else "map_switch1_end")
@@ -1727,7 +1742,7 @@ def settings2():
                                 sound("map_switch2_end")
                         else:
                             sound("map_switch2")
-                    game.goto = settings2
+                    game.goto = settings_screen
                     return
                 if k.lower() == "up":
                     settings_editor.message = ""
@@ -1749,7 +1764,7 @@ def settings2():
                             sound("map_switch1_end")
                         else:
                             sound("map_switch3")
-                    game.goto = settings2
+                    game.goto = settings_screen
                     return    
                 if d.settings_selection == "category" and k.lower() in (
                     "enter", bind.confirm.lower(), "right"
@@ -1761,7 +1776,7 @@ def settings2():
                     d.settings_selection = "setting"
                     d.settings_cursor = d.settings_scroll + 1
                     sound("map_right")
-                    game.goto = settings2
+                    game.goto = settings_screen
                     return
                 if d.settings_selection == "setting" and k.lower() in (
                     "enter", bind.confirm.lower()
@@ -1772,16 +1787,16 @@ def settings2():
                     ):
                         d.settings_audio_test_until = time.monotonic() + 0.45
                         sound("sound_test")
-                        game.goto = settings2
+                        game.goto = settings_screen
                         return
                     current = page[d.settings_cursor - 1]
                     owner = setting
                     if current["type"] == "action":
-                        game.goto = run_settings_action(current) or settings2
+                        game.goto = run_settings_action(current) or settings_screen
                         return
                     if current.get("disabled"):
                         show_unavailable(current)
-                        game.goto = settings2
+                        game.goto = settings_screen
                         return
                     result = settings_editor.begin(current, owner)
                     if result == "focused" and current["type"] == "bool":
@@ -1795,7 +1810,7 @@ def settings2():
                             if result in ("disabled", "locked")
                             else "map_right"
                         )
-                    game.goto = settings2
+                    game.goto = settings_screen
                     return
                 if d.settings_selection == "setting" and k.lower() in (
                     "esc", "left", "a", bind.back.lower(), bind.deny.lower()
@@ -1804,7 +1819,7 @@ def settings2():
                     d.settings_selection = "category"
                     d.settings_cursor = 1
                     sound("map_left")
-                    game.goto = settings2
+                    game.goto = settings_screen
                     return
                 if d.settings_selection == "category" and k.lower() in (
                     bind.back.lower(), bind.deny.lower(), "esc"

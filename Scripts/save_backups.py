@@ -128,7 +128,8 @@ def create_backup(root, name="", manual=False):
                         if source.suffix == '.txt' and source.is_file():
                             content = _backup_content(source)
                             info = zipfile.ZipInfo.from_file(source, source.relative_to(root))
-                            archive.writestr(info, content, compress_type=zipfile.ZIP_DEFLATED)
+                            archive.writestr(info, content, compress_type=zipfile.ZIP_DEFLATED,
+                                             compresslevel=None if manual else 1)
         temporary.replace(destination)
         return destination
     finally:

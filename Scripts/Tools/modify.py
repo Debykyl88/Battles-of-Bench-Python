@@ -47,7 +47,7 @@ def internal_modify():
     from Scripts.functions import (
         FRAGMENT_EQUIPPED_OBJECTS, _reset_object, armor, bind, bold, cls, create_fragment,
         cursor, d, format_fragment_stat, fragment, fragment_bracelet, fragment_necklace,
-        fragment_ring, game, get_fragment_main_stat_value, getx, head, item, load_binds,
+        fragment_ring, game, get_fragment_main_stat_value, read_terminal_input, head, item, load_binds,
         load_item, player, read, reset, save_item, setting, spawn_fragment, unbold, update,
         x2, x3, x4, x7, x8, xa, xb, xc, xf, xlorange, xlred,
     )
@@ -56,7 +56,7 @@ def internal_modify():
     # prepare the editor
     def pause(message):
         print(message, end="", flush=True)
-        getx(0, 0, expect="key")
+        read_terminal_input(0, 0, expect="key")
 
     def parse_override_value(raw):
         text = raw.strip()
@@ -88,7 +88,7 @@ def internal_modify():
         valid = {c.lower() for c in valid_choices}
         # handle editor input
         while True:
-            k = getx(0, 0, expect="key")
+            k = read_terminal_input(0, 0, expect="key")
             if not isinstance(k, str):
                 continue
             k = k.lower()
@@ -206,7 +206,7 @@ def internal_modify():
             if choice == "r":
                 cls()
                 print(f"{xb}{bold}=== SPAWN RANDOM FRAGMENTS ==={reset}")
-                amount = getx(
+                amount = read_terminal_input(
                     4,
                     1,
                     prompt=f"{x3}Amount (1-999){xf}: ",
@@ -224,7 +224,7 @@ def internal_modify():
                     f"(items {first_id}-{spawned_id}).{reset}"
                 )
                 print(f"{x7}Press any key to continue.{reset}")
-                getx(0, 0, expect="key")
+                read_terminal_input(0, 0, expect="key")
                 continue
 
             if choice == "c":
@@ -253,7 +253,7 @@ def internal_modify():
                 set_name = set_names[
                     int(read_key_choice({str(i) for i in range(1, 5)})) - 1
                 ]
-                level = getx(
+                level = read_terminal_input(
                     10,
                     1,
                     prompt=f"{x3}Starting level (1-{FRAGMENT_MAX_LEVEL}){xf}: ",
@@ -269,7 +269,7 @@ def internal_modify():
                     f"{format_fragment_stat(created.main_stat, get_fragment_main_stat_value(created))}.{reset}"
                 )
                 print(f"{x7}Press any key to continue.{reset}")
-                getx(0, 0, expect="key")
+                read_terminal_input(0, 0, expect="key")
                 continue
 
             if choice == "+":
@@ -356,7 +356,7 @@ def internal_modify():
 {reset}
 """)
                 new_name = (
-                    getx(10, 1, prompt=f"{x3}New name{xf}: ", allow_none=True)
+                    read_terminal_input(10, 1, prompt=f"{x3}New name{xf}: ", allow_none=True)
                     or ""
                 ).strip()
                 if new_name.lower() == "b":
@@ -401,7 +401,7 @@ def internal_modify():
 
                     slot_name, slot_path = slot_paths[slot_choice]
                     raw_id = (
-                        getx(
+                        read_terminal_input(
                             25,
                             1,
                             prompt=f"{x3}New item ID for {slot_name}{xf} ({xc}B{xf}=back, Enter=none): ",
@@ -456,7 +456,7 @@ def internal_modify():
 """)
 
                     field = (
-                        getx(17, 1, prompt=f"{x3}Keybind{xf}: ", allow_none=True)
+                        read_terminal_input(17, 1, prompt=f"{x3}Keybind{xf}: ", allow_none=True)
                         or ""
                     ).strip().lower()
                     if field == "b":
@@ -466,7 +466,7 @@ def internal_modify():
                         continue
 
                     raw_value = (
-                        getx(
+                        read_terminal_input(
                             18,
                             1,
                             prompt=f"{x3}New value for {field}{xf} (current={getattr(bind, field)!r}) [{xc}B{xf}=back]: ",
@@ -525,7 +525,7 @@ Type an attribute name to override.
 
                 prompt_row = 10 + len(preview.splitlines())
                 field = (
-                    getx(prompt_row, 1, prompt=f"{x3}Attribute{xf}: ", allow_none=True)
+                    read_terminal_input(prompt_row, 1, prompt=f"{x3}Attribute{xf}: ", allow_none=True)
                     or ""
                 ).strip()
 
@@ -534,7 +534,7 @@ Type an attribute name to override.
 
                 current_value = getattr(target_obj, field, "<missing>")
                 raw_value = (
-                    getx(
+                    read_terminal_input(
                         prompt_row + 1,
                         1,
                         prompt=f"{x3}New value for {field}{xf} (current={current_value!r}) [{xc}B{xf}=back]: ",

@@ -1,19 +1,44 @@
-"""Level-scaled encounters, readable intentions and session expedition rules.
+"""Level-scaled encounters, the plans of foes, groups, boss phases and expeditions.
 
 Pure combat helpers live here; screens own navigation and functions.py owns saves.
 """
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 import random
 
+from Scripts.journeys import Journey
+from Scripts.sort import ITEM_FILE_PATTERN
 
-TRAIT_DESCRIPTIONS = {
+
+# Effects that equipment won in battle can have.
+DROP_TRAITS = {
     "Keen Edge": "Main attacks deal 8% more damage.",
     "Mending": "Main attacks restore 2% of maximum HP.",
     "Iron Skin": "Incoming attack damage is reduced by 8%.",
     "Counterweight": "Guarding empowers your next skill by 35% (does not stack).",
-    "Quickening": "A critical action restores 12 AV, once per action.",
+    "Quickening": "A critical move brings your next turn 12% closer.",
     "Second Wind": "Potions restore 8% extra maximum HP while below half health.",
 }
+# Effects of the odd things the goblins sell.
+ODD_TRAITS = {
+    "Deep Pockets": "Battles pay 10% more gold.",
+    "Doormat": "The first hit of every fight is halved.",
+    "Pot Lid": "Your guard blocks 10% more.",
+    "Right of Way": "Foes in a group hit 8% softer.",
+}
+# Effects of the unique things that cave bosses leave behind.
+TROPHY_TRAITS = {
+    "Royal Decree": "The first foe of every fight loses its first move.",
+    "Fireproof": "Heavy hits deal 15% less damage.",
+    "Chivalry": "Deal 10% more damage to a foe on its own.",
+    "Old Age": "Every hit you take softens the next ones by 2%, up to 14%.",
+}
+# Effects of the things the orc cook makes.
+ORC_TRAITS = {
+    "Meat Is Meat": "Guarding foes take full damage.",
+    "Good Tent": "Start every fight with a shield of 8% health.",
+    "Cannot Hear You": "Bad weather in battle no longer bothers you.",
+}
+TRAIT_DESCRIPTIONS = {**DROP_TRAITS, **ODD_TRAITS, **TROPHY_TRAITS, **ORC_TRAITS}
 # name, HP factor, ATK factor, defense bonus, speed, personality, intention cycle
 ROSTER = (
     ("Goblin", .80, .85, 0, 110, "Duelist", ("strike", "counter", "heavy")),
@@ -24,31 +49,121 @@ ROSTER = (
     ("Necromancer", 1.0, .90, 2, 95, "Leech", ("drain", "strike", "mend")),
     ("Ancient Dragon", 1.7, 1.2, 8, 70, "Elder", ("heavy", "guard", "drain")),
 )
+# Foes that only appear beside others.
+SKELETON = ("Skeleton", .5, .6, 0, 105, "Rattler", ("strike", "strike", "heavy"))
+# Foes that only wait at the bottom of the Troll Caves.
+BOSSES = (
+    ("Mossy", 1.35, .95, 0, 80, "Polite", ("strike", "heavy", "mend")),
+    ("Goblin King", 1.15, .95, 2, 105, "Majesty", ("strike", "counter", "heavy")),
+    ("Orc Warchief", 1.3, 1.05, 4, 90, "Berserker", ("strike", "heavy", "strike")),
+)
+# Foes that only serve in the orc camp.
+CAMP = (
+    ("Drummer", .55, .6, 0, 100, "Drummer", ("strike", "strike", "guard")),
+    ("Shieldbearer", .85, .7, 6, 80, "Shieldbearer", ("strike", "guard", "heavy")),
+    ("Brewer", .7, .65, 0, 90, "Brewer", ("strike", "brew", "strike")),
+    ("Drum Major", 1.3, 1.0, 3, 95, "Bandleader", ("strike", "heavy", "strike", "guard")),
+)
+# What the caves make of a boss: its health and attack compared to an ordinary fight.
+BOSS_STRENGTH = {
+    "Mossy": (1.3, 1.1), "Goblin King": (1.3, 1.1), "Orc Warchief": (1.25, 1.05), "Dragon": (1.15, 1.0),
+    "Dark Knight": (1.3, 1.1), "Necromancer": (1.35, 1.1), "Ancient Dragon": (1.0, .95),
+}
+# One group for every foe above: its name, the others in it (roster index or
+# SKELETON), and what each of them is called.
+GANGS = (
+    ("Goblin gang", (0, 0), ("Snag", "Grub", "Mogg")),
+    ("Orc raiders", (0, 0), ("", "Grub", "Mogg")),
+    ("Troll and pet", (0,), ("", "Pet goblin")),
+    ("Dragon hoard", (0,), ("", "Coin polisher")),
+    ("Night watch", (SKELETON, SKELETON), ("", "Rattles", "Clacks")),
+    ("Restless dead", (SKELETON, SKELETON), ("", "Rattles", "Clacks")),
+    ("Elder court", (5,), ("", "Court mage")),
+)
+# Groups that know each other well enough to strike one after another.
+DRILLED = ("Goblin gang", "Orc raiders", "Night watch")
+DRILL = 1.25  # and how much harder they hit
+# What one foe of a group keeps of its health, attack and rewards.
+SHARES = {2: (.62, .64, .72), 3: (.46, .5, .55)}
 PERSONALITIES = {
-    "Duelist": "Counter hits harder if you repeat your last action.",
+    "Duelist": "Its counter hits harder if you repeat your last move.",
     "Berserker": "Deals 25% more damage below 40% health.",
-    "Regenerator": "Mends 12% HP; a skill or ultimate interrupts mending.",
-    "Firebreather": "Alternates heavy attacks and a defensive stance.",
+    "Regenerator": "Restores 12% health; a skill or ultimate stops it.",
+    "Firebreather": "Mixes heavy attacks with a defensive stance.",
     "Sentinel": "Guards against damage, then prepares a heavy attack.",
     "Leech": "Drain restores half the damage it deals.",
-    "Elder": "Slow, durable; alternates heavy attacks, guard and drain.",
+    "Elder": "Slow and durable; heavy attacks, guard and drain.",
+    "Polite": "Apologises, and then hits very hard.",
+    "Majesty": "Its counter punishes repeated moves. It has staff.",
+    "Drummer": "The beat comes two turns sooner while he stands.",
+    "Shieldbearer": "Catches half of every blow meant for the others.",
+    "Brewer": "Brews something for the others. A skill or ultimate stops it.",
+    "Bandleader": "He conducts with a tree trunk.",
+    "Rattler": "Weak bones, but a heavy third blow.",
 }
 CONDITIONS = {
-    "Clear skies": "Standard combat rules.",
-    "Momentum": "Skills and ultimates cost 15 less AV (minimum 100).",
-    "Dry ground": "All player healing is 25% weaker.",
-    "Crosswind": "Enemies gain 12% speed; guard prevents 65% damage.",
-    "Rising heat": "Enemy damage rises 4% per action, capped at 24%.",
+    "Clear skies": "Nothing unusual.",
+    "Momentum": "+1 class power per attack.",
+    "Dry ground": "Healing is 25% weaker.",
+    "Crosswind": "Fast foes, stronger Guard.",
+    "Rising heat": "Foes hit harder each turn.",
 }
-INTENTS = {
-    "strike": "Strike · normal attack",
-    "heavy": "Heavy · 160% power; guard or interrupt",
-    "counter": "Counter · 150% if you repeat an action",
-    "mend": "Mend · recover 12% HP; skill/ultimate interrupts",
-    "guard": "Guard · halve damage until next enemy action",
-    "drain": "Drain · heal for half the damage dealt",
-    "staggered": "Staggered · next action is skipped",
+
+
+@dataclass(frozen=True)
+class Plan:
+    """What a foe does on its next turn."""
+    icon: str
+    name: str
+    advice: str
+    power: float = 1.0
+    # Whether a skill or an ultimate stops it.
+    fragile: bool = False
+
+    @property
+    def hits(self):
+        return self.power > 0
+
+
+PLANS = {
+    "strike": Plan("⚔", "Strike", "An ordinary hit."),
+    "heavy": Plan("✹", "Heavy hit", "Guard it, or stop it with a skill or ultimate.", 2.2, True),
+    "counter": Plan("↺", "Counter", "Hits 50% harder if your last two moves are the same."),
+    "mend": Plan("✚", "Mend", "Restores 12% health. A skill or ultimate stops it.", 0, True),
+    "brew": Plan("✚", "Brew", "Heals the others by 10%. A skill or ultimate stops it.", 0, True),
+    "guard": Plan("◇", "Guard", "Takes half damage until its next move.", 0),
+    "drain": Plan("♥", "Drain", "Heals itself for half of what it deals. Guard it."),
+    "staggered": Plan("✶", "Staggered", "It loses its next move.", 0),
 }
+COUNTERED = 1.5
+
+
+@dataclass(frozen=True)
+class Phase:
+    """How a strong foe fights on once half of its health is gone."""
+    name: str
+    story: str
+    cycle: tuple
+    speed: float = 1.0
+    defense: int = 0
+    condition: str = ""
+    raises: int = 0
+    # Who comes when somebody is called.
+    crew: tuple = ()
+
+
+PHASES = {
+    "Dragon": Phase("Taking flight", "The dragon takes to the air!", ("heavy", "strike", "strike"), speed=1.1),
+    "Dark Knight": Phase("No more armour", "The knight throws off its heavy armour!", ("strike", "strike", "heavy"), speed=1.2, defense=-10),
+    "Necromancer": Phase("Rise again", "Two skeletons climb out of the ground!", ("mend", "drain", "strike"), raises=2),
+    "Ancient Dragon": Phase("The sky burns", "The Ancient Dragon calls the heat down!", ("heavy", "drain", "strike"), condition="Rising heat"),
+    "Mossy": Phase("A short sit-down", "Mossy sits down on the bench. “Just a moment, please.”", ("mend", "heavy", "strike", "heavy")),
+    "Goblin King": Phase("GUARDS!", "Two royal guards arrive, slightly late!", ("heavy", "strike", "counter"), raises=2, crew=((ROSTER[0], "Sir Snag"), (ROSTER[0], "Sir Grub"))),
+    "Orc Warchief": Phase("War drums", "Somewhere behind the rocks, the drums begin!", ("heavy", "strike", "strike"), speed=1.1, condition="Rising heat"),
+}
+GANG_CHANCE = .35
+FORCE = .108  # what an ordinary hit costs, as a share of the health a hero of that level starts with
+DIFFICULTIES = ("Easy", "Normal", "Hard", "Extreme")
 
 
 def base_health(level):
@@ -56,21 +171,22 @@ def base_health(level):
     return round(50 + (level - 1) * 20 + (level - 1) * (level + 2) / 4)
 
 
-def scaled_enemy(index, level, factory, difficulty=1, stage=0, condition="Clear skies"):
+def _foe(row, level, factory, difficulty, stage=0, condition="Clear skies", share=(1, 1, 1), title=""):
     from Scripts.battle import apply_difficulty
     level = max(1, min(100, int(level)))
-    name, hp, atk, defense, speed, personality, cycle = ROSTER[index % len(ROSTER)]
+    name, hp, atk, defense, speed, personality, cycle = row
     pressure = 1 + .09 * stage
     enemy = factory(
-        name=name, level=level,
-        hp=max(1, round((18 * level + 6) * (3.2 + .08 * level) * hp * pressure)),
-        attack=max(1, round(base_health(level) * .12 * atk * pressure, 2)),
+        name=name, title=title, level=level,
+        hp=max(1, round((18 * level + 6) * (3.2 + .08 * level) * hp * pressure * share[0])),
+        attack=max(1, round(base_health(level) * FORCE * atk * pressure * share[1], 2)),
         defense=min(40, 4 + level * .16 + defense), speed=speed,
-        xp_reward=round((12 + level * 3) * (1 + .15 * stage)),
-        gold_reward=round((35 + level * 12) * (1 + .25 * stage)),
+        xp_reward=round((12 + level * 3) * (1 + .15 * stage) * share[2]),
+        gold_reward=round((35 + level * 12) * (1 + .25 * stage) * share[2]),
         personality=personality, intent_cycle=cycle, intent_index=0, intent=cycle[0],
-        condition=condition, actions_taken=0, guarding=False,
-        interrupted=False, last_player_action=None, repeated_action=False,
+        condition=condition, actions_taken=0, guarding=False, repeated_action=False,
+        # Only a foe that fights alone changes at half health.
+        phase=0 if name in PHASES and share[0] == 1 else None, summoner=None,
     )
     apply_difficulty(enemy, difficulty)
     if condition == "Crosswind":
@@ -80,21 +196,118 @@ def scaled_enemy(index, level, factory, difficulty=1, stage=0, condition="Clear 
     return enemy
 
 
-def intent_text(enemy):
-    return INTENTS.get(getattr(enemy, "intent", "strike"), INTENTS["strike"])
+def boss_row(name):
+    """The values of a foe that can wait at the bottom of the caves."""
+    return next(row for row in (*BOSSES, *CAMP, *ROSTER) if row[0] == name)
 
 
-def guard_key(bindings):
-    used = {str(getattr(bindings, name, "")).lower()
-            for name in ("attack", "skill", "ult", "heal", "forfeit")}
-    return next(key for key in ("g", "v", "tab", "f9", "f10", "f11") if key not in used)
+def scaled_enemy(index, level, factory, difficulty=1, stage=0, condition="Clear skies"):
+    return _foe(ROSTER[index % len(ROSTER)], level, factory, difficulty, stage, condition)
 
 
-def focus_key(bindings):
-    used = {str(getattr(bindings, name, "")).lower()
-            for name in ("attack", "skill", "ult", "heal", "forfeit")}
-    used.add(guard_key(bindings))
-    return next(key for key in ("r", "tab", "f8", "f7", "f6", "f5", "f4") if key not in used)
+def scaled_gang(index, level, factory, difficulty=1, stage=0, condition="Clear skies"):
+    """A foe with its company. Returns the leader, whose fight holds everyone."""
+    from Scripts.Classes.fight import Fight
+    index %= len(ROSTER)
+    name, crew, titles = GANGS[index]
+    rows = [ROSTER[index], *(row if row is SKELETON else ROSTER[row] for row in crew)]
+    foes = [_foe(row, level, factory, difficulty, stage, condition, SHARES[len(rows)], title) for row, title in zip(rows, titles)]
+    for place, foe in enumerate(foes):
+        # A group never plans the same thing all at once.
+        foe.intent_index = place % len(foe.intent_cycle)
+        foe.intent = foe.intent_cycle[foe.intent_index]
+        foe.av = -18 * place
+    fight = Fight(foes, name)
+    if name in DRILLED:
+        fight.march()
+        for foe in fight.foes:
+            foe.attack = round(foe.attack * DRILL, 2)
+    return fight.foes[0]
+
+
+def plan_of(enemy):
+    plan = PLANS.get(getattr(enemy, "intent", "strike"), PLANS["strike"])
+    if plan.fragile and getattr(enemy, "stubborn", False) and getattr(enemy, "shaken", False):
+        return replace(plan, advice="Guard it. It will not be stopped twice in a row.", fragile=False)
+    return plan
+
+
+def plan_power(enemy, calm=False):
+    """How hard the planned attack hits, compared to an ordinary one. calm ignores the weather."""
+    power = plan_of(enemy).power or 1
+    if getattr(enemy, "intent", "") == "counter" and getattr(enemy, "repeated_action", False):
+        power = COUNTERED
+    if getattr(enemy, "personality", "") == "Berserker" and enemy.hp < enemy.max_hp * .4:
+        power *= 1.25
+    if getattr(enemy, "condition", "") == "Rising heat" and not calm:
+        power *= 1 + min(.24, .04 * getattr(enemy, "actions_taken", 0))
+    return power
+
+
+def interrupt(enemy, move):
+    """Stop a fragile plan with a skill or an ultimate. Returns whether it worked."""
+    if move not in ("skill", "ult") or not plan_of(enemy).fragile:
+        return False
+    enemy.intent = "staggered"
+    return True
+
+
+def finish_action(enemy):
+    """Move on to the foe's next plan."""
+    enemy.actions_taken = getattr(enemy, "actions_taken", 0) + 1
+    enemy.shaken = getattr(enemy, "intent", "") == "staggered"
+    cycle = getattr(enemy, "intent_cycle", ("strike",))
+    enemy.intent_index = (getattr(enemy, "intent_index", 0) + 1) % len(cycle)
+    enemy.intent = cycle[enemy.intent_index]
+
+
+def mend(enemy, amount):
+    """Heal a foe and return how much it really gained."""
+    gained = max(0, min(enemy.max_hp - enemy.hp, round(amount)))
+    enemy.hp += gained
+    return gained
+
+
+def brew(enemy):
+    """Heal everyone beside a Brewer, or himself when he is alone. Returns (foe, gained) pairs."""
+    from Scripts.Classes.fight import fight_of
+    return [(foe, mend(foe, foe.max_hp * .1)) for foe in fight_of(enemy).others(enemy) or [enemy]]
+
+
+def harden(cycle):
+    """The same plans, but with every hit a heavy one."""
+    return tuple("heavy" if PLANS[intent].hits else intent for intent in cycle)
+
+
+def next_phase(enemy):
+    """The phase a foe enters now, or None. Nothing is changed yet."""
+    if getattr(enemy, "phase", None) != 0 or not 0 < enemy.hp <= enemy.max_hp / 2:
+        return None
+    return PHASES[enemy.name]
+
+
+def enter_phase(enemy):
+    """Change how a foe fights for the rest of the battle. Returns the foes it raised."""
+    phase = PHASES[enemy.name]
+    enemy.phase, enemy.guarding = 1, False
+    cycle = harden(phase.cycle) if getattr(enemy, "stubborn", False) else phase.cycle
+    enemy.intent_cycle, enemy.intent_index, enemy.intent = cycle, 0, cycle[0]
+    enemy.speed = round(enemy.speed * phase.speed, 1)
+    enemy.defense = max(0, enemy.defense + phase.defense)
+    if phase.condition:
+        enemy.condition, enemy.actions_taken = phase.condition, 0
+    raised = []
+    for row, name in (phase.crew or ((SKELETON, "Rattles"), (SKELETON, "Clacks")))[:phase.raises]:
+        foe = _foe(row, enemy.level, type(enemy), DIFFICULTIES.index(getattr(enemy, "difficulty", "Normal")), 0, enemy.condition, (.3, .45, 0), name)
+        foe.summoner, foe.av = enemy, -30 * (len(raised) + 1)
+        enemy.fight.join(foe)
+        raised.append(foe)
+    return raised
+
+
+def guard_key(used):
+    """A free key for the Guard move."""
+    return next(key for key in ("g", "v", "c", "x", "f9", "f10", "f11", "f12") if key not in used)
 
 
 def equipped_traits(*equipment):
@@ -108,73 +321,13 @@ def equipped_traits(*equipment):
     return result
 
 
-def action_cost(enemy, cost, kind):
-    discount = 15 if getattr(enemy, "condition", "") == "Momentum" and kind in ("skill", "ult") else 0
-    return max(100, cost - discount) if discount else cost
-
-
-def healing_factor(enemy):
-    return .75 if getattr(enemy, "condition", "") == "Dry ground" else 1.0
-
-
-def player_action(enemy, player, kind):
-    enemy.repeated_action = getattr(enemy, "last_player_action", None) == kind
-    enemy.last_player_action = kind
-    if kind in ("skill", "ult") and getattr(enemy, "intent", "") in ("heavy", "mend"):
-        enemy.interrupted = True
-        enemy.intent = "staggered"
-    player.last_combat_action = kind
-
-
-def incoming_damage(player, enemy):
-    power = {"heavy": 1.6, "counter": 1.5 if getattr(enemy, "repeated_action", False) else 1}.get(getattr(enemy, "intent", "strike"), 1)
-    if getattr(enemy, "personality", "") == "Berserker" and enemy.hp < enemy.max_hp * .4:
-        power *= 1.25
-    if getattr(enemy, "condition", "") == "Rising heat":
-        power *= 1 + min(.24, .04 * getattr(enemy, "actions_taken", 0))
-    weakened = max(0, min(100, float(getattr(enemy, "attack_debuff_percent", 0))))
-    defense = max(0, min(75, float(getattr(player, "total_def", 0))))
-    guard = 1
-    if getattr(player, "guarding", False):
-        guard = .35 if getattr(enemy, "condition", "") == "Crosswind" else .45
-    return max(0, round(enemy.attack * power * (1 - weakened / 100) * (1 - defense / 100)
-                        * getattr(player, "damage_taken_multiplier", 1) * guard))
-
-
-def resolve_enemy_action(player, enemy):
-    """Return a log line and advance exactly one visible intention."""
-    intent = getattr(enemy, "intent", "strike")
-    enemy.guarding = False
-    if getattr(enemy, "interrupted", False):
-        message = "Interrupted! The enemy loses its action."
-        enemy.interrupted = False
-    elif intent == "guard":
-        enemy.guarding = True
-        message = "Enemy guards: incoming damage halved until its next action."
-    elif intent == "mend":
-        healed = min(enemy.max_hp - enemy.hp, max(1, round(enemy.max_hp * .12)))
-        enemy.hp += healed
-        message = f"Enemy mends {healed} HP."
-    else:
-        damage = incoming_damage(player, enemy)
-        player.hp = max(0, player.hp - damage)
-        message = f"{intent.title()}: enemy deals {damage} damage."
-        if intent == "drain":
-            healed = min(enemy.max_hp - enemy.hp, round(damage * .5))
-            enemy.hp += healed
-            message += f" Drains {healed} HP."
-        if getattr(player, "guarding", False):
-            message += " Your guard reduced the hit."
-            player.guarding = False
-    enemy.actions_taken = getattr(enemy, "actions_taken", 0) + 1
-    cycle = getattr(enemy, "intent_cycle", ("strike",))
-    enemy.intent_index = (getattr(enemy, "intent_index", 0) + 1) % len(cycle)
-    enemy.intent = cycle[enemy.intent_index]
-    return message
+def healing_factor(enemy, player=None):
+    calm = "Cannot Hear You" in getattr(player, "combat_traits", ())
+    return .75 if getattr(enemy, "condition", "") == "Dry ground" and not calm else 1.0
 
 
 @dataclass
-class Expedition:
+class Expedition(Journey):
     """Unbanked gold and gear are lost on defeat/forfeit; XP is always secured."""
     length: int
     route: list
@@ -184,12 +337,20 @@ class Expedition:
     gear: list = field(default_factory=list)
     rewarded_stages: set = field(default_factory=set)
     active: bool = True
+    # The stages where a whole group waits.
+    gangs: set = field(default_factory=set)
 
     @classmethod
     def create(cls, first, rng=random):
         length = rng.randint(3, 5)
         return cls(length, [first] + [rng.randrange(len(ROSTER)) for _ in range(length - 1)],
-                   [rng.choice(tuple(CONDITIONS)) for _ in range(length)])
+                   [rng.choice(tuple(CONDITIONS)) for _ in range(length)],
+                   gangs={stage for stage in range(1, length) if rng.random() < GANG_CHANCE})
+
+    def foe(self, stage, level, factory, difficulty=1):
+        """The opponent of a stage, or the leader of its group."""
+        make = scaled_gang if stage in self.gangs else scaled_enemy
+        return make(self.route[stage], level, factory, difficulty, stage, self.conditions[stage])
 
     @property
     def complete(self):
@@ -208,6 +369,12 @@ class Expedition:
         self.stage += 1
         return True
 
+    def warning(self):
+        return f"You lose {self.gold} carried gold and {len(self.gear)} unbanked gear.", super().warning()[1]
+
+    def fall(self):
+        return self.gold, len(self.gear)
+
     def abandon(self):
         self.gold = 0
         self.gear.clear()
@@ -216,7 +383,7 @@ class Expedition:
 
 def gear_drop(level, rng=random):
     category = rng.choice(("Weapons", "Bodywear", "Helmets"))
-    trait = rng.choice(tuple(TRAIT_DESCRIPTIONS))
+    trait = rng.choice(tuple(DROP_TRAITS))
     noun = {"Weapons": "Blade", "Bodywear": "Coat", "Helmets": "Helm"}[category]
     item_level = max(1, min(25 if category == "Weapons" else 20, int(level) // (4 if category == "Weapons" else 5)))
     name = f"{trait} {noun}"
@@ -229,14 +396,28 @@ def gear_drop(level, rng=random):
     return category, tuple(map(str, parts))
 
 
-def store_gear(root, drop, backup_count=3):
+def store_gear(root, drop, backup_count=3, *, allocation=None):
     """Append a drop using the existing item format; never overwrite an item."""
     from Scripts.save_backups import backup_before_write
     category, parts = drop
     folder = root / "Items" / category
     folder.mkdir(parents=True, exist_ok=True)
-    index = 1
+    occupied = None
+    if allocation is not None:
+        if category not in allocation:
+            occupied = set()
+            for item in folder.iterdir():
+                match = ITEM_FILE_PATTERN.fullmatch(item.name)
+                if match is not None and match[1] == str(int(match[1])):
+                    occupied.add(int(match[1]))
+            allocation[category] = occupied, 1
+        occupied, index = allocation[category]
+    else:
+        index = 1
     while True:
+        if occupied is not None and index in occupied:
+            index += 1
+            continue
         path = folder / f"item{index}.txt"
         created = False
         try:
@@ -245,6 +426,9 @@ def store_gear(root, drop, backup_count=3):
             with path.open("x", encoding="utf-8") as file:
                 created = True
                 file.write(";;".join(parts))
+            if occupied is not None:
+                occupied.add(index)
+                allocation[category] = occupied, index + 1
             return path
         except FileExistsError:
             index += 1

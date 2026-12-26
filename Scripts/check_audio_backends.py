@@ -5,6 +5,7 @@ Run from the project root: .venv/bin/python -m Scripts.check_audio_backends
 import contextlib
 import io
 import json
+import math
 import os
 from pathlib import Path
 import subprocess
@@ -330,6 +331,149 @@ class AudioChecks(unittest.TestCase):
         self.assertAlmostEqual(audio.pygame.mixer.music.get_volume(), 0.2 * audio.AUDIO_OUTPUT_HEADROOM, delta=0.01)
         audio.stop_music()
         self.assertIsNone(audio.music_fade)
+
+
+class DedicatedRendererChecks(unittest.TestCase):
+    def setUp(self):
+        try:
+            from Scripts.audio_renderer import BLOCK_SIZE, Renderer, SAMPLE_RATE
+        except (ImportError, OSError) as error:
+            self.skipTest(f"Dedicated audio unavailable: {error}")
+        self.block, self.rate = BLOCK_SIZE, SAMPLE_RATE
+        self.renderer = Renderer(audio.SoundCache(1024 * 1024))
+        self.addCleanup(self.renderer.close)
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        self.track = str(Path(directory.name) / "mono-48khz.wav")
+        with wave.open(self.track, "wb") as stream:
+            stream.setnchannels(1)
+            stream.setsampwidth(2)
+            stream.setframerate(48000)
+            stream.writeframes(np.full(2400, 8192, dtype="<i2").tobytes())
+
+    def test_streamed_music_keeps_looping_through_crossfade(self):
+        renderer = self.renderer
+        renderer.play(self.track, "music_1", "music")
+        for _ in range(12):
+            block = renderer.render()
+            self.assertEqual(block.shape, (self.block, 2))
+            self.assertGreater(float(np.abs(block).max()), .15)
+        renderer.play(self.track, "music_2", "music", fade=.06, crossfade=True)
+        self.assertEqual(len(renderer.voices), 2)
+        for _ in range(math.ceil(.08 * self.rate / self.block)):
+            self.assertGreater(float(np.abs(renderer.render()).max()), .15)
+        self.assertEqual([voice.name for voice in renderer.voices], ["music_2"])
+
+    def test_music_effects_leave_ui_clear_and_release_to_underlying_gain(self):
+        renderer = self.renderer
+        renderer.play(self.track, "music_1", "music")
+        renderer.effects.add("base", ("music",), {"gain": .5}, 0)
+        renderer.effects.add("duck", ("music",), {"gain": .5}, 0, hold=.02, release=.04)
+        self.assertEqual(renderer.effects.values(self.block)["ui"]["gain"], 1)
+        self.assertEqual(renderer.effects.values(self.block)["music"]["gain"], .25)
+        for _ in range(math.ceil(.08 * self.rate / self.block)):
+            renderer.render()
+        self.assertEqual(renderer.effects.values(renderer.frame)["music"]["gain"], .5)
+        renderer.effects.add("base", ("music",), {"gain": 1}, renderer.frame, attack=.15)
+        midpoint = renderer.frame + round(self.rate * .075)
+        self.assertAlmostEqual(renderer.effects.values(midpoint)["music"]["gain"], .75, places=3)
+
+    def test_all_presets_and_dsp_plugins_produce_finite_limited_blocks(self):
+        from Scripts.audio_effects import PRESETS
+
+        renderer = self.renderer
+        for preset in (*PRESETS, "normal"):
+            renderer.play(self.track, "music_1", "music")
+            renderer.effects.preset(preset, renderer.frame, duration=0)
+            for _ in range(6):
+                output = renderer.render()
+                self.assertTrue(np.all(np.isfinite(output)), preset)
+                self.assertLessEqual(float(np.abs(output).max()), .981, preset)
+        renderer.effects.add("extra", ("master",), {
+            "highpass": 140, "delay": .5, "compression": .4, "chorus": .17,
+            "distortion": .4, "pitch": 3, "tremolo": .35, "stutter": .2,
+        }, renderer.frame)
+        for _ in range(25):
+            self.assertTrue(np.all(np.isfinite(renderer.render())))
+
+    def test_sound_preview_compares_the_same_sample_without_advancing_game_music(self):
+        renderer = self.renderer
+        renderer.play(self.track, "game_music", "music")
+        renderer.render()
+        position = renderer.frame, renderer.voices[0].position
+        with patch("Scripts.audio_renderer.PREVIEW_FRAMES", self.block * 7):
+            renderer.start_preview(self.track, None, None, {"gain": 0}, dry=True)
+            dry = [renderer.render() for _ in range(6)]
+            renderer.start_preview(self.track, None, None, {"lowpass": 30})
+            wet = [renderer.render() for _ in range(6)]
+            self.assertTrue(any(not np.allclose(a, b) for a, b in zip(dry, wet)))
+            self.assertEqual((renderer.frame, renderer.voices[0].position), position)
+            renderer.render()
+            renderer.render()
+            self.assertIsNone(renderer.audition)
+            self.assertGreater(renderer.frame, position[0])
+
+    def test_dedicated_music_uses_slider_gain_and_preserves_external_mute(self):
+        renderer = self.renderer
+        settings = {"music": 3, "master": 8, "sound": 6}
+        with patch.object(audio, "external_music_playing", False):
+            audio.update_dedicated_settings(renderer, settings)
+            self.assertAlmostEqual(renderer.gains["music"], .24)
+            self.assertAlmostEqual(renderer.gains["ui"], .24)
+        with patch.object(audio, "external_music_playing", True):
+            audio.update_dedicated_settings(renderer, settings)
+            self.assertEqual(renderer.gains["music"], 0)
+            self.assertAlmostEqual(renderer.gains["ui"], .24)
+        settings["mute_music_for_other_apps"] = False
+        with patch.object(audio, "external_music_playing", True):
+            audio.update_dedicated_settings(renderer, settings)
+            self.assertAlmostEqual(renderer.gains["music"], .24)
+
+    def test_noise_cancellation_resists_master_effects_and_leaves_ui_clear(self):
+        renderer = self.renderer
+        renderer.command({"operation": "noise_control", "mode": "cancellation", "strength": 3})
+        renderer.effects.add("silence", ("master",), {"gain": 0}, 0)
+        renderer.play(self.track, "background", "music")
+        for _ in range(math.ceil(.45 * self.rate / self.block)):
+            background = renderer.render()
+        peak = float(np.abs(background).max())
+        self.assertGreater(peak, .06)
+        self.assertLess(peak, .14)
+        renderer.play(self.track, "menu_cue", "ui")
+        self.assertGreater(float(np.abs(renderer.render()).max()), peak + .18)
+        renderer.stop()
+        self.assertEqual(renderer.noise_control.mode, "cancellation")
+
+    def test_adaptive_strength_changes_loud_music(self):
+        loud = str(Path(self.track).with_name("loud.wav"))
+        with wave.open(loud, "wb") as stream:
+            stream.setnchannels(1)
+            stream.setsampwidth(2)
+            stream.setframerate(48000)
+            stream.writeframes(np.full(2400, 28000, dtype="<i2").tobytes())
+        renderer = self.renderer
+        renderer.play(loud, "background", "music")
+        for value in (1, 5):
+            renderer.command({"operation": "noise_control", "mode": "adaptive", "strength": value})
+            for _ in range(35):
+                block = renderer.render()
+            if value == 1:
+                slight = float(np.abs(block).max())
+            else:
+                self.assertLess(float(np.abs(block).max()), slight * .7)
+        renderer.command({"operation": "noise_control", "mode": "transparency", "strength": 3})
+        for _ in range(110):
+            block = renderer.render()
+        self.assertGreater(float(np.abs(block).max()), slight + .12)
+
+    def test_reduced_audio_and_master_mute(self):
+        renderer = self.renderer
+        renderer.play(self.track, "music_1", "music")
+        renderer.effects.preset("corruption", 0, duration=0)
+        reduced = renderer.effects.values(0, reduced=True)["master"]
+        self.assertEqual((reduced["bitcrush"], reduced["stutter"], reduced["distortion"]), (16, 0, 0))
+        renderer.update_settings(renderer.gains, False, True)
+        self.assertFalse(np.any(renderer.render()))
 
 
 if __name__ == "__main__":

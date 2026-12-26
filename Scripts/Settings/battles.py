@@ -52,6 +52,14 @@ SETTINGS = [
         "accepted": ['Basic', 'Detailed'],
     },
     {
+        "name": "Battle log",
+        "attr": "battle_log",
+        "type": "bool",
+        "default": True,
+        "description": "Show what just happened below the arena. Turn it off for a taller view of the battle.",
+        "accepted": ['Off', 'On'],
+    },
+    {
         "name": "Shorten action log",
         "attr": "battle_short_action_log",
         "type": "bool",
@@ -68,7 +76,7 @@ SETTINGS = [
         "max": 3,
         "step": 1,
         "default": 2,
-        "description": "Select how much glory to receieve when you win! (Minimal turns the animation off entirely.)",
-        "accepted": ['Minimal', 'Small', 'Regular', 'Extreme'],
+        "description": "Select how much glory to receive when you win! Minimal: only your hero celebrates. Small: the stars too. Normal: XP counts up, gold counts silently. Extreme: everything.",
+        "accepted": ['Minimal', 'Small', 'Normal', 'Extreme'],
     },
 ]

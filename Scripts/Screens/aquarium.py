@@ -1254,16 +1254,16 @@ class Aquarium:
             fish.treasure_safe = (fish.bravery >= 0.45 or not any(
                 self._distance_squared(fish, shark) < 12 ** 2 for shark in sharks))
             fish.avoidance_lane, fish.avoidance_pace = 0.0, 1.0
-            new_neighbors = []
-            for listed_other in visible:
-                if listed_other is not fish:
-                    new_neighbors.append(listed_other)
-            neighbors = new_neighbors
-            if neighbors and fish.personal_space > 0 and not self._busy(fish):
-                nearest = min(neighbors, key=lambda other: self._distance_squared(fish, other))
+            if fish.personal_space > 0 and not self._busy(fish):
                 radius = 3.0 + fish.personal_space * 4
-                distance2 = self._distance_squared(fish, nearest)
-                if distance2 < radius * radius:
+                distance2 = radius * radius
+                nearest = None
+                for other in visible:
+                    if other is not fish:
+                        candidate = self._distance_squared(fish, other)
+                        if candidate < distance2:
+                            nearest, distance2 = other, candidate
+                if nearest is not None:
                     away = self.fish_row(fish) - self.fish_row(nearest)
                     if away == 0:
                         if fish.phase < math.pi:
@@ -2500,12 +2500,15 @@ class Aquarium:
     def render(self, row, col, cache, pointer=None, reveal=None,
                background=(0, 0, 0), ui_width=None):
         output = []
+        if reveal is not None:
+            width = max(1, ui_width or self.width)
+            column_delays = [0.20 * (x + 2) / width for x in range(self.width)]
         for y, cells in enumerate(self.cells(pointer)):
             if reveal is not None:
                 faded = []
+                row_delay = 0.04 * (0.5 + 0.5 * math.sin((row + y) * 0.35))
                 for x, (char, fg, bg) in enumerate(cells):
-                    delay = 0.20 * (x + 2) / max(1, ui_width or self.width)
-                    delay += 0.04 * (0.5 + 0.5 * math.sin((row + y) * 0.35))
+                    delay = column_delays[x] + row_delay
                     local = max(0.0, min(1.0, (reveal - delay) / 0.72))
                     fade = 1 - (1 - local) ** 3
                     pulse = 0.18 * math.sin(local * math.pi) ** 4

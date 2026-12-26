@@ -13,6 +13,8 @@ from Scripts.Screens.character_screen import (
     draw_character_navigation, draw_character_panel, draw_character_sidebar, draw_character_title,
     draw_equipment_panels, equipment_excerpt, navigate_character_tab, pointer_in, read_character_key,
 )
+from Scripts.Screens.character_room import character_room
+from Scripts.Screens.living import backed
 from Scripts.Screens.inventory_screen import INVENTORY_RARITY_STYLES, inv_type_icon
 from Scripts.Screens.terminal_frame import fit_text, terminal_frame
 from Scripts.Settings.tabs import draw_tab_bar, tab_at
@@ -359,8 +361,7 @@ def picker_order(filters):
     return filters["sort_stat"] is not None if order is None else order
 
 
-def draw_picker_filters(slot, filters, set_name, ink, focused, pointer):
-    positions = picker_filter_positions(slot, set_name)
+def draw_picker_filters(slot, filters, set_name, ink, focused, pointer, positions):
     character_text(13, 44, f"{ink}{api.bold}Show only", 39)
     for field, label in FILTER_TOGGLES.items():
         if field not in positions:
@@ -474,14 +475,15 @@ def picker_action(slot, ids, item_id, item, has_options):
 
 
 def draw_picker(slot, catalog, equipped, ids, options, index, filters, set_name, notice, searching,
-                tab=0, pointer=(0, 0), filter_focus="eligible"):
+                tab=0, pointer=(0, 0), filter_focus="eligible", filter_positions=None):
     ink = accent()
     with terminal_frame():
         selection_pointer = (0, 0) if searching else pointer
         draw_management_panel(2, center_portrait=True, pointer=selection_pointer)
         draw_management_tabs(PICKER_TABS, tab, row=PICKER_TAB_ROW, pointer=selection_pointer)
         if tab == 1:
-            draw_picker_filters(slot, filters, set_name, ink, filter_focus, pointer)
+            positions = filter_positions if filter_positions is not None else picker_filter_positions(slot, set_name)
+            draw_picker_filters(slot, filters, set_name, ink, filter_focus, pointer, positions)
             controls_pill((("↑ ↓ ← →", "Move"), (confirm_label(), "Select"), ("Esc", "Back")), ink)
             return
 
@@ -532,6 +534,7 @@ def draw_picker(slot, catalog, equipped, ids, options, index, filters, set_name,
         controls_pill(hints, ink)
 
 
+@backed(character_room, page=2, sub=True)
 def gear_picker(slot, set_name=None):
     catalog = gear.gear_catalog()
     ids = gear.equipped_ids()
@@ -546,12 +549,16 @@ def gear_picker(slot, set_name=None):
     pointer = (0, 0)
     scrollbar_grab = None
     notice = ""
+    ranked_for = None
     while True:
-        options = picker_options(catalog, slot, equipped, api.player.level, filters, set_name)
+        ranking_key = (api.player.level, tuple(filters.items()))
+        if ranking_key != ranked_for:
+            options = picker_options(catalog, slot, equipped, api.player.level, filters, set_name)
+            ranked_for = ranking_key
         index = min(index, max(0, len(options) - 1))
         searching = search_before is not None
         draw_picker(slot, catalog, equipped, ids, options, index, draft if tab == 1 else filters,
-                    set_name, notice, searching, tab, pointer, filter_focus)
+                    set_name, notice, searching, tab, pointer, filter_focus, filter_positions)
         if searching:
             raw = read_character_key(2, reader=key)
             if isinstance(raw, dict):
@@ -817,6 +824,7 @@ def draw_loadouts(selected, catalog, equipped, current_ids, notice, edit, tab=0,
         controls_pill(hints, ink)
 
 
+@backed(character_room, page=2, sub=True)
 def loadout_screen():
     catalog = gear.gear_catalog()
     ids = gear.equipped_ids()
@@ -1024,6 +1032,7 @@ def draw_fragment_sets(equipped, catalog, set_index, slot_index, notice, pointer
         controls_pill((("← → / Tab", "Switch set"), ("↑ ↓", "Select slot"), ("Enter", "Browse matches")), ink)
 
 
+@backed(character_room, page=2, sub=True)
 def fragment_sets_screen():
     catalog = gear.gear_catalog()
     equipped = gear.gear_snapshot(catalog, gear.equipped_ids())
@@ -1111,15 +1120,16 @@ ATTRIBUTE_PANELS = ((8, 42, 41, 18, "Attack", 0), (8, 84, 43, 18, "Levelling", N
                     (26, 42, 41, 11, "Defence", 1), (26, 84, 43, 11, "Health", 2))
 
 
-def draw_stat_breakdown(index, equipped, pointer=(0, 0)):
+def draw_stat_breakdown(index, equipped):
     _, field, unit = gear.STAT_FIELDS[index]
     rows, totals = gear.stat_breakdown(api.player.level, equipped, field)
     label = STAT_TITLES[field]
     ink = api.rgb(*STAT_COLORS[index])
     panel_ink = accent()
     with terminal_frame():
-        draw_management_panel(1, center_portrait=True, pointer=pointer)
-        draw_management_tabs(STAT_TABS, index, STAT_COLORS, width=STAT_TAB_WIDTH, row=STAT_TAB_ROW, pointer=pointer)
+        # The pages react to clicks. Nothing lights up under the cursor.
+        draw_management_panel(1, center_portrait=True)
+        draw_management_tabs(STAT_TABS, index, STAT_COLORS, width=STAT_TAB_WIDTH, row=STAT_TAB_ROW)
         draw_character_panel(44, 38, lambda _row: panel_ink, title=f"{label} sources", top=12, bottom=27)
         for offset, ((source, amount), icon) in enumerate(zip(rows, SOURCE_ICONS)):
             if offset == 0:
@@ -1149,17 +1159,19 @@ def draw_stat_breakdown(index, equipped, pointer=(0, 0)):
                 character_text(offset, 86, f"{api.x7}{name} · {api.xf}{totals['set_effects'][name]}", 36)
         for col, text, action in STAT_BUTTONS:
             button_ink = character_back_ink() if action == "back" else api.rgb(173, 216, 225)
-            menu_button(34, col, 26, text, button_ink, pointer=pointer)
+            menu_button(34, col, 26, text, button_ink)
 
 
+@backed(character_room, page=1, sub=True)
 def stat_breakdown_screen(index):
     equipped = gear.gear_snapshot(gear.gear_catalog(), gear.equipped_ids())
-    pointer = (0, 0)
+    shown = None
     while True:
-        draw_stat_breakdown(index, equipped, pointer)
+        if index != shown:
+            draw_stat_breakdown(index, equipped)
+            shown = index
         event, pressed = read_event(1)
-        if isinstance(event, dict):
-            pointer = coordinates(event)
+        pointer = coordinates(event) if isinstance(event, dict) else (0, 0)
         if pressed in ("back", "leave"):
             return pressed == "leave"
         target = selected_tab(event, pressed, index, len(STAT_TABS), width=STAT_TAB_WIDTH, row=STAT_TAB_ROW)
@@ -1182,17 +1194,13 @@ def stat_breakdown_screen(index):
             index = (index + (-1 if move in ("left", "up") else 1)) % len(STAT_TABS)
 
 
-def draw_attribute_targets(pointer):
+def draw_attribute_targets():
     with terminal_frame():
-        draw_character_navigation(1, pointer)
-        menu_button(*SEE_WHY, "⏎ Breakdown", accent(), pointer=pointer, centered=True, bold_label=False)
-        for row in range(15, 18):
-            edge = api.xf if pointer_in(pointer, row, 20, 19, 1) else api.x7
-            character_text(row, 40, f"{edge}│", 1)
+        draw_character_navigation(1)
+        menu_button(*SEE_WHY, "⏎ Breakdown", accent(), centered=True, bold_label=False)
         for row, col, width, height, title, stat_index in ATTRIBUTE_PANELS:
             ink = accent() if stat_index is None else api.rgb(*STAT_COLORS[stat_index])
-            edge = api.xf if pointer_in(pointer, row, col, width, height) else ink
-            draw_character_panel(col, width, lambda _row: edge, title=title, title_ink=ink,
+            draw_character_panel(col, width, lambda _row, edge=ink: edge, title=title, title_ink=ink,
                                  top=row, bottom=row + height - 1, bold_title=False, title_inset=0,
                                  outline_only=True)
 
@@ -1200,15 +1208,12 @@ def draw_attribute_targets(pointer):
 def wait_for_attributes():
     from Scripts.Screens.character_screen import character
 
-    draw_attribute_targets((0, 0))
+    draw_attribute_targets()
     while True:
         event, pressed = read_event(1, nested=False)
         if pressed == "leave":
             return
         index = 0
-        if isinstance(event, dict) and event.get("event") == "move":
-            draw_attribute_targets(coordinates(event))
-            continue
         if is_click(event):
             pointer = coordinates(event)
             _, y = pointer

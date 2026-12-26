@@ -17,7 +17,7 @@ CATEGORY_ACCENTS = {
     "Battles": (255, 146, 151),
     "Controls": (87, 152, 214),
     "Look & feel": (255, 202, 102),
-    "Sound & music": (186, 243, 219),
+    "Sound": (186, 243, 219),
     "Accessibility": (139, 202, 248),
     "Inventory": (255, 219, 187),
     "Save & data": (122, 195, 230),
@@ -26,7 +26,7 @@ CATEGORY_ACCENTS = {
 }
 SECOND_TAB_SETTINGS = {
     BATTLE_CATEGORY: {"player_health_display", "battle_health_display", "battle_details",
-                      "battle_short_action_log", "victory_celebration"},
+                      "battle_log", "battle_short_action_log", "victory_celebration"},
     APPEARANCE_CATEGORY: {"rainbow_text", "text_shine", "animation_speed", "menu_transitions"},
     ACCESSIBILITY_CATEGORY: {"confirmation_method", "auto_advance_dialogue"},
 }

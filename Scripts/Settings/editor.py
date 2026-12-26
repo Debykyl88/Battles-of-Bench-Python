@@ -3,6 +3,7 @@
 The renderer owns layout, the data objects own persistence, and this module
 owns only the short-lived state of an edit (focused value, save, or cancel).
 """
+from functools import lru_cache
 
 from Scripts.haptics import slider_tick
 from Scripts.Settings.keybinds import SETTINGS as KEYBIND_SETTINGS
@@ -34,9 +35,8 @@ def setting_index_at(x, y, count, col, row, width, height):
 
 def category_index_at(x, y, count=6, height=4, offset=0):
     """Return the category button under a zero-based mouse position."""
-    col_start = 1
-    col_end = col_start + 18
-    if not col_start <= x <= col_end:
+    # The sidebar occupies mouse columns 1 through 19.
+    if not 1 <= x <= 19:
         return None
 
     for index in range(count):
@@ -154,7 +154,7 @@ def format_setting_value(item, value):
     if item.get("display") == "difficulty":
         return ("Easy", "Normal", "Hard", "Extreme")[max(0, min(3, int(value)))]
     if item.get("display") == "victory_celebration":
-        return ("Minimal", "Small", "Regular", "Extreme")[
+        return ("Minimal", "Small", "Normal", "Extreme")[
             max(0, min(3, int(value)))
         ]
     if item.get("display") == "volume":
@@ -162,6 +162,28 @@ def format_setting_value(item, value):
     if isinstance(value, float):
         return f"{value:g}{item.get('suffix', '')}"
     return f"{value}{item.get('suffix', '')}"
+
+
+def slider_label_width_for_page(page):
+    return max(3, max((
+        _slider_label_width(item["min"], item["max"], item.get("step", 1),
+                            item.get("display"), item.get("suffix", ""), bool(item.get("disabled")),
+                            tuple(item.get("value_labels", {}).items()))
+        for item in page if item["type"] == "slider"
+    ), default=0))
+
+
+@lru_cache(maxsize=64)
+def _slider_label_width(minimum, maximum, step, display, suffix, disabled, labels):
+    item = {"type": "slider", "min": minimum, "max": maximum, "step": step,
+            "display": display, "suffix": suffix, "disabled": disabled, "value_labels": dict(labels)}
+    width = 0
+    for index in range(slider_step_count(item) + 1):
+        possible = minimum + index * step
+        if isinstance(possible, float):
+            possible = round(possible, 6)
+        width = max(width, len(format_setting_value(item, possible)))
+    return width
 
 
 class SettingEditor:

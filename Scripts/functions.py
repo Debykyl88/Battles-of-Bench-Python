@@ -21,6 +21,8 @@ import math
 from Scripts.save_backups import trim_backups
 from typing import Literal
 from Scripts.Settings.editor import format_setting_value
+from Scripts import achievements as awards
+from Scripts import console_input
 from Scripts.console_input import key
 import shutil
 import subprocess
@@ -33,6 +35,7 @@ from Scripts.player_colors import (
     DEFAULT_CUSTOM_COLOR, DEFAULT_GRADIENT, LAST_COLOR_CHOICE, color_values, validate_gradient,
 )
 from Scripts.Settings.editor import SettingEditor
+from Scripts.audio_controls import MUSIC, wake_audio_queue
 
 # Gameplay constants and data paths
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
@@ -356,6 +359,8 @@ class PlayerData:
             "level": 1,
             "loadouts": (None,) * LOADOUT_SLOT_COUNT,
             "money": 0,
+            "player_class": "warrior",
+            "class_talents": {},
             "skill_main": 1,
             "skill_skill": 1,
             "skill_ult": 1,
@@ -364,6 +369,9 @@ class PlayerData:
             "xpneeded": 25,
             "tryd": 0,
             **dict.fromkeys(LIFETIME_COUNTERS, 0),
+            # Achievements already earned or paid, and the extra counts behind them.
+            "achievements": {},
+            "feats": {},
         }
 
         self.name = read_text("General/playername") or "Player"
@@ -396,6 +404,18 @@ class PlayerData:
             from Scripts.character_equipment import validate_loadouts
 
             return validate_loadouts(value)
+        if key == "player_class":
+            from Scripts.Classes.roster import CLASSES
+
+            return value if isinstance(value, str) and value in CLASSES else default
+        if key == "class_talents":
+            from Scripts.Classes.roster import validate_talents
+
+            return validate_talents(value)
+        if key == "achievements":
+            return awards.validate_state(value)
+        if key == "feats":
+            return awards.validate_feats(value)
         if not isinstance(value, int) or isinstance(value, bool):
             return default
         minimum = 1 if key == "level" or key == "xpneeded" or key.startswith("skill_") else 0
@@ -417,12 +437,15 @@ class PlayerData:
 
         for key, default in self._persistent_fields.items():
             setattr(self, key, self._validated_value(key, getattr(self, key, default), default))
+        earned = awards.check(self)
         data = {
             key: getattr(self, key)
             for key in self._persistent_fields.keys()
         }
         self.color = rgb(*color_values(self))
         write_file(self._path, json.dumps(data, indent=4))
+        # Only a real save announces anything, never a failed one.
+        awards.popups.extend(earned)
 
     # ───────────── RESET ─────────────
     def reset(self):
@@ -835,7 +858,7 @@ def pad_visible(text, width, fill=" "):
     return text + fill * max(0, width - visible_len(text))
 
 
-def getx(
+def read_terminal_input(
     row, # where the input starts (row)
     col, # same as row but col.
     prompt="", # the prompt, if any, that appears before the input
@@ -1119,6 +1142,11 @@ def _write_terminal_bytes(payload):
         sys.stdout.flush()
     except (AttributeError, OSError, ValueError):
         pass
+
+    if getattr(sys.stdout, "records_terminal_bytes", False):
+        sys.stdout.write(payload.decode("utf-8", errors="replace"))
+        sys.stdout.flush()
+        return
 
     remaining = memoryview(payload)
     try:
@@ -2371,6 +2399,8 @@ def _parse_inventory_item(parts, category):
             "hammer": "⚒️",
             "pistol": "🔫",
             "flower": "🌹",
+            "shoe": "👞",
+            "ladder": "🪜",
         }
 
         loaded.type = type_map.get(loaded.type_raw, loaded.type_raw)
@@ -2525,6 +2555,32 @@ def fragment_stat_icon(stat_name):
     }.get(normalize_fragment_stat(stat_name), "•")
 
 
+FRAGMENT_STAT_COLORS = {
+    "ATK": (246, 112, 96),
+    "ATK %": (255, 166, 86),
+    "HP": (108, 214, 126),
+    "HP %": (186, 232, 104),
+    "DEF": (112, 162, 248),
+    "Speed": (104, 226, 230),
+    "Crit Rate": (252, 222, 104),
+    "Crit Damage": (242, 132, 216),
+}
+
+
+def fragment_stat_color(stat_name):
+    """The color a substat keeps wherever it is shown."""
+    return FRAGMENT_STAT_COLORS.get(normalize_fragment_stat(stat_name), (226, 230, 238))
+
+
+def fragment_substat_labels(fragment_obj):
+    """Return (color, value, name) for every substat, as in (color, "+2%", "Crit Rate")."""
+    labels = []
+    for stat, value in get_fragment_substats(fragment_obj):
+        text = format_fragment_stat(stat, scale_fragment_stat(stat, value), signed=True)
+        labels.append((fragment_stat_color(stat), *text.split(" ", 1)))
+    return labels
+
+
 def get_fragment_bonuses(fragments=None, *, include_sets=True):
     bonuses = {
         "atk_flat": 0,
@@ -2653,12 +2709,12 @@ def inv_item_number_marker(category, item_id, item_obj):
     return "›"
 
 
-def inv_category_supports_comparison(category):
+def supports_comparison(category):
     return category in INVENTORY_COMPARISON_CATEGORIES
 
 
 def inv_compare_value(item_obj, category):
-    if not inv_category_supports_comparison(category):
+    if not supports_comparison(category):
         raise ValueError(f"{category} items do not support comparison.")
     if category == "Weapons":
         final_atk = get_actual_atk(item_obj)
@@ -3188,7 +3244,32 @@ def _stop_sound_process():
             pass
 
 
-def sound(cmd, channel="sound", pan=0.0, wait=False):
+SOFT_SOUNDS = {
+    "map_switch1": ("scene_tick", 1.06), "map_switch2": ("scene_tick", 1), "map_switch3": ("scene_tick", .93),
+    "map_switch1_end": ("scene_tick", .88), "map_switch2_end": ("scene_tick", .84), "map_right": ("scene_tap", 1), "map_left": ("scene_leave", 1),
+    "map_locked": ("scene_refuse", 1), "error": ("scene_refuse", 1), "error2": ("scene_refuse", 1), "payment_failed": ("scene_refuse", .95),
+    "equip_1": ("scene_wear", 1), "equip_2": ("scene_wear", 1.04), "equip_3": ("scene_wear", .96), "unequip": ("scene_unwear", 1),
+    "lock": ("scene_on", .9), "pop_2": ("scene_on", 1.06), "pop_3": ("scene_off", 1), "confirm": ("scene_ready", 1), "positive7": ("scene_ready", 1),
+    "salvage1": ("forge_unmake", 1), "salvage2": ("forge_unmake", 1.04), "salvage3": ("forge_unmake", .97), "salvage_on_1": ("scene_edge", 1),
+    "salvage_undo": ("forge_spare", 1), "smith": ("forge_tap", 1), "setting_battles": ("scene_page", .94), "setting_keybinds": ("scene_page", .98),
+    "settings_graphics": ("scene_page", 1.02), "settings_music": ("scene_page", 1.06), "setting_accessibility": ("scene_page", 1.1),
+    "setting_inventory": ("scene_page", 1.14), "switch": ("scene_tick", 1), "woosh": ("scene_page", 1),
+    "door1": ("scene_door", 1), "craft1": ("scene_shelve", 1), "pop_1": ("scene_off", 1), "payment_success": ("scene_coins", 1), "sound_test": ("forge_chime", 1),
+    "loot_legendary": ("duel_bonus", 1), "ambience_1": ("scene_night", 1), "ambience_underwater": ("scene_water", 1),
+    **{f"ref{stage}": (f"forge_refine_{stage}", 1) for stage in range(1, 6)},
+}
+
+
+# Cues of a moving selection. Under the mouse they become one faint touch, and the
+# first two also under the arrow keys and the wheel.
+STEP_SOUNDS = {"scene_hop", "scene_tick"}
+HOVER_SOUNDS = STEP_SOUNDS | {"scene_tap", "scene_star", "scene_page"}
+HOVER_REST = .09
+_hover_heard = 0.0
+
+
+def sound(cmd, channel="sound", pan=0.0, wait=False, waiting=None):
+    """Queue one sound. wait blocks until it plays, and waiting() runs once if that takes long."""
     navigation_sounds = {"switch", "woosh", "setting_battles", "settings_graphics",
                          "settings_music", "setting_keybinds", "setting_accessibility", "setting_inventory"}
     if (channel == "sound" and not getattr(globals().get("setting"), "menu_feedback_sounds", True)
@@ -3196,8 +3277,24 @@ def sound(cmd, channel="sound", pan=0.0, wait=False):
         return
     if channel not in ("sound", "ambient", "sfx", "dialogue", "music"): # set your type!
         raise ValueError(f"Unknown audio channel: {channel}")
+    if not MUSIC and (channel == "music" or str(cmd).startswith(("PRECACHE_MUSIC ", "STOP MUSIC"))):
+        # CROSSFADE still goes out: it also lets the old ambience go quiet.
+        return None
     pan = max(-1.0, min(1.0, float(pan)))
     command = str(cmd)
+    name, _, rest = command.partition(" ")
+    if name in SOFT_SOUNDS and rest.replace(".", "", 1).isdigit() | (not rest):
+        # Older screens name older sounds. All of them play the softer set.
+        name, pitch = SOFT_SOUNDS[name]
+        pitch *= float(rest or 1)
+        command = name if abs(pitch - 1) < .001 else f"{name} {pitch:.3f}"
+    if name in HOVER_SOUNDS and console_input.hovering() or name in STEP_SOUNDS and console_input.browsing():
+        global _hover_heard
+        now = time.monotonic()
+        if now - _hover_heard < HOVER_REST:
+            return
+        _hover_heard = now
+        command = "scene_hover" + command[len(name):]
     ready_path = None
     if wait:
         token = os.urandom(16).hex()
@@ -3206,14 +3303,20 @@ def sound(cmd, channel="sound", pan=0.0, wait=False):
             command = f"WARMUP_READY {command.split(maxsplit=1)[1]} {token}"
         else:
             command = f"PLAY_READY {command} {token}"
-    if channel != "sound" or pan:
+    if ready_path is None and (channel != "sound" or pan):
+        # The helper only confirms requests without a channel prefix.
         command = f"@{channel},{pan:.2f}|{command}"
     path = PROJECT_ROOT / "General" / "Temp" / "sound_cmd_queue.txt"
     path.parent.mkdir(parents=True, exist_ok=True)
     with open(path, "a", encoding="utf-8") as f:
         f.write(command + "\n")
+    if globals().get("sound_process") is not None:
+        wake_audio_queue()
     if ready_path is not None:
-        deadline = time.monotonic() + (120 if str(cmd).startswith("WARMUP ") else 15)
+        # Loading may take a while on a slow disk, but a helper that stopped
+        # answering must not hold back the screen for good.
+        asked = time.monotonic()
+        deadline = asked + (20 if str(cmd).startswith("WARMUP ") else 3)
         try:
             while time.monotonic() < deadline:
                 if ready_path.exists():
@@ -3222,6 +3325,9 @@ def sound(cmd, channel="sound", pan=0.0, wait=False):
                 process = globals().get("sound_process")
                 if process is not None and process.poll() is not None:
                     return None
+                if waiting is not None and time.monotonic() - asked > .7:
+                    waiting()
+                    waiting = None
                 time.sleep(0.005)
         finally:
             ready_path.unlink(missing_ok=True)

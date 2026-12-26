@@ -24,6 +24,14 @@ SETTINGS = [
         "accepted": ['Off', 'On'],
     },
     {
+        "name": "Reduce dramatic audio",
+        "attr": "reduce_dramatic_audio",
+        "type": "bool",
+        "default": False,
+        "description": "Disable dramatic effects such as distortion, stuttering, and low-health pulsing.",
+        "accepted": ["Off", "On"],
+    },
+    {
         "name": "Confirmation method",
         "attr": "confirmation_method",
         "type": "choice",
@@ -35,7 +43,6 @@ SETTINGS = [
     {
         "name": "Flash effects",
         "attr": "flash_effects",
-        "disabled": True,
         "type": "bool",
         "default": True,
         "description": "Enable screen flashes during heavy attacks, transitions or animations.",
@@ -44,7 +51,6 @@ SETTINGS = [
     {
         "name": "Auto-advance dialogue",
         "attr": "auto_advance_dialogue",
-        "disabled": True,
         "type": "bool",
         "default": False,
         "description": "Continue dialogue automatically, no more mashing space.",

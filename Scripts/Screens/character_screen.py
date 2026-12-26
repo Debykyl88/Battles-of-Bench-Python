@@ -1,5 +1,4 @@
 from Scripts.haptics import slider_tick
-from Scripts.Classes import warrior
 from colorsys import hsv_to_rgb, rgb_to_hsv
 from math import atan2, cos, hypot, sin, tau
 import random
@@ -13,8 +12,10 @@ from Scripts.player_colors import (
     BASIC_GRADIENTS, CUSTOM_COLOR, CUSTOM_GRADIENT, DEFAULT_CUSTOM_COLOR, DEFAULT_GRADIENT,
     FIRST_BASIC_GRADIENT, FIRST_GRADIENT, GRADIENT_LEVEL, LAST_COLOR_CHOICE, MAX_GRADIENT_STOPS,
     PALETTE, SPECIAL_GRADIENTS, can_equip_color, color_name, color_rows, color_stops, color_values,
-    equipped_choice, pack_color, portrait_colors,
+    equipped_choice, pack_color,
 )
+from Scripts.Screens.character_room import character_room
+from Scripts.Screens.living import backed, living, notes
 from Scripts.Screens.terminal_frame import render_ansi_title
 from Scripts.Settings.tabs import draw_tab_bar, tab_at
 
@@ -28,6 +29,8 @@ CHARACTER_TITLE_ART = (
 
 
 def draw_character_title():
+    if notes() is not None:
+        return
     columns = shutil.get_terminal_size(fallback=(126, 36)).columns
     print(render_ansi_title(CHARACTER_TITLE_ART, 3, columns, (170, 177, 187)),
           end="", flush=True)
@@ -44,7 +47,7 @@ def draw_character_navigation(active, pointer=(0, 0), *, active_only=False):
     from Scripts.functions import bold, reset, rgb, shine, x7, xa, xe, xf, xlyellow
     from Scripts.Screens.terminal_frame import fit_text, terminal_frame
     entries = (("📊", "Attributes"), ("⚔️", "Equipment & fragments"),
-               ("🪖", "Classes & skill tree"), ("🎨", "Player color"),
+               ("🪖", "Class"), ("🎨", "Player color"),
                ("🔢", "Lifetime stats"))
     animate = character_navigation_shines()
     with terminal_frame():
@@ -140,6 +143,15 @@ def character_exp_progress(level, xp, xp_needed, bar_length=30):
 
 
 def character():
+    from Scripts.functions import d
+
+    if d.character_view != 1 or d.frombattle:
+        return _character()
+    with living(character_room, page=1):
+        return _character()
+
+
+def _character():
     from Scripts.Screens.battle_screen import battle_preparation
     from Scripts.Screens.house import house
     from Scripts.functions import (
@@ -155,10 +167,6 @@ def character():
     load_item(0)
     cls()
     player.color = rgb(*color_values(player))
-
-    player.playerclass = "warrior"
-    d.classicon = f"{xlyellow}🪖{reset}"
-    player.main_name, player.skill_name, player.ult_name = (warrior.NAMES[m] for m in warrior.MOVES)
 
     core_stats = refresh_player_core_stats(reload_equipment=False)
     basehp = core_stats["base_hp"]
@@ -324,7 +332,7 @@ def character():
         game.goto = character3
         return # skills & classes
     elif d.character_view == 4:
-        game.goto = character4
+        game.goto = personalization_screen
         return
     elif d.character_view == 5:
         game.goto = character5
@@ -332,6 +340,8 @@ def character():
 
     draw_character_title()
     draw_character_sidebar(1, color_rows(color_stops(player), len(PORTRAIT)))
+    # The scene draws the emblems itself.
+    block = " " if notes() is not None else "█"
     print(background_blocks(f"""
 [28;45H{defsymbol1}
 [29;45H{defsymbol2}
@@ -408,7 +418,7 @@ def character():
 [33;101H{reset}⸕ 
 [33;103H{RGB}255;203;204mLife Steal{x8}------{xlred}{bold}{char_round(round(player.life_steal,1))}%{reset}
 [36;3H{x7}╰────────────────────────────────────╯{reset}
-""").strip().replace("\n", ""),end="",flush=True)
+""".replace("█", block)).strip().replace("\n", ""),end="",flush=True)
     print(f"""
 [18;46HCritical hit chance: {RGB}255;219;187m{bold}{char_round(critrate)}%{reset}
 [19;46HCritical damage bonus: {RGB}255;219;187m{bold}+{char_round(player.crit_damage)}%{reset}
@@ -613,6 +623,7 @@ def draw_equipment_panels(focus=None, hovered=None):
         draw_character_card(22, 86, 38, button_edge, action)
 
 
+@backed(character_room, page=2)
 def character2():
     from Scripts.Screens.character_gear_screen import equipment_management
 
@@ -620,107 +631,11 @@ def character2():
     equipment_management()
 
 
+@backed(character_room, page=3)
 def character3():
-    from Scripts.Screens.house import house
-    from Scripts.functions import (
-        background_blocks, bind, bold, d, game, item, player, read, reset, rgb, sound,
-        visible_len, x7, xa, xe, xf, xlyellow,
-    )
+    from Scripts.Screens.class_screen import class_page
 
-
-    number = 1
-    portrait_ink = portrait_colors(player, len(PORTRAIT))
-    draw_character_title()
-    print(background_blocks(f"""
-[1;{number}H{reset}
-[08;3H{xf}{bold}╭────────────────────────────────────╮{reset}
-[09;3H{xf}{bold}│                                    │{reset}
-[10;3H{xf}{bold}│ {portrait_ink[0]}            ██████               {xf}  │{reset}
-[11;3H{xf}{bold}│ {portrait_ink[1]}          ██      ██             {xf}  │{reset}
-[12;3H{xf}{bold}│ {portrait_ink[2]}          ██ •  • ██             {xf}  │{reset}
-[13;3H{xf}{bold}│ {portrait_ink[3]}          ██      ██             {xf}  │{reset}
-[14;3H{xf}{bold}│ {portrait_ink[4]}            ██████               {xf}  │{reset}
-[15;3H{xf}{bold}│ {portrait_ink[5]}              ██                 {xf}  │{reset}
-[16;3H{xf}{bold}│ {portrait_ink[6]}              ██    ██           {xf}  │{reset}
-[17;3H{xf}{bold}│ {portrait_ink[7]}              ██  ██             {xf}  │{reset}
-[18;3H{xf}{bold}│ {portrait_ink[8]}           ███████               {xf}  │{reset}
-[19;3H{xf}{bold}│ {portrait_ink[9]}         ██   ██                 {xf}  │{reset}
-[20;3H{xf}{bold}│ {portrait_ink[10]}              ██                 {xf}  │{reset}
-[21;3H{xf}{bold}│ {portrait_ink[11]}              ██                 {xf}  │{reset}
-[22;3H{xf}{bold}│ {portrait_ink[12]}            ██  ██               {xf}  │{reset}
-[23;3H{xf}{bold}│ {portrait_ink[13]}          ██      ██             {xf}  │{reset}
-[24;3H{xf}{bold}│                                    │{reset}
-[25;3H{xf}{bold}╰────────────────────────────────────╯{reset}
-[26;3H{x7}{bold}╭────────────────────────────────────╮
-[27;3H{x7}{bold}│ {reset}{xf}📊 {xlyellow}{bold}[1] {reset}{xf}-{xe} Attributes               {xf}{x7}{bold} │
-[28;3H{x7}{bold}│                                    │
-[29;3H{x7}{bold}│ {reset}{xf}{item.type} {xlyellow}{bold}[2]{reset}{xe} {xf}-{xe} Equipment & fragments     {x7}{bold}│
-[30;3H{x7}{bold}│                                    │{reset}
-[31;3H{x7}{bold}│ {reset}{xf}✅ {rgb(197, 229, 200)}{bold}[3]{reset}{xe} {xf}-{xa} Classes & skill tree      {x7}{bold}│
-[32;3H{x7}{bold}│                                    │
-[33;3H{x7}{bold}│ {reset}{xf}🎨 {xlyellow}{bold}[4]{reset}{xe} {xf}-{xe} Character personalization {x7}{bold}│
-[34;3H{x7}{bold}│                                    │
-[35;3H{x7}{bold}│ {reset}{xf}🔢 {xlyellow}{bold}[5] {reset}{xe}{xf}-{xe} Lifetime stats{reset}{x7}{bold}            │
-
-[08;42H{xf}{bold}{RGB}255;219;187m╭───────────────────────────────────────╮ {RGB}186;243;219m╭─────────────────────────────────────────╮
-[09;42H{xf}{bold}{RGB}255;219;187m│                                       │ {RGB}186;243;219m│                                         │
-[10;42H{xf}{bold}{RGB}255;219;187m│                                       │ {RGB}186;243;219m│                                         │
-[11;42H{xf}{bold}{RGB}255;219;187m│                                       │ {RGB}186;243;219m│                                         │
-[12;42H{xf}{bold}{RGB}255;219;187m│                                       │ {RGB}186;243;219m│                                         │
-[13;42H{xf}{bold}{RGB}255;219;187m│                                       │ {RGB}186;243;219m│                                         │
-[14;42H{xf}{bold}{RGB}255;219;187m│                                       │ {RGB}186;243;219m│                                         │
-[15;42H{xf}{bold}{RGB}255;219;187m│                                       │ {RGB}186;243;219m│                                         │
-[16;42H{xf}{bold}{RGB}255;219;187m│                                       │ {RGB}186;243;219m│                                         │
-[17;42H{xf}{bold}{RGB}255;219;187m│                                       │ {RGB}186;243;219m│                                         │
-[18;42H{xf}{bold}{RGB}255;219;187m│                                       │ {RGB}186;243;219m│                                         │
-[19;42H{xf}{bold}{RGB}255;219;187m│                                       │ {RGB}186;243;219m│                                         │
-[20;42H{xf}{bold}{RGB}255;219;187m│                                       │ {RGB}186;243;219m│                                         │
-[21;42H{xf}{bold}{RGB}255;219;187m│                                       │ {RGB}186;243;219m│                                         │
-[22;42H{xf}{bold}{RGB}255;219;187m│                                       │ {RGB}186;243;219m│                                         │
-[23;42H{xf}{bold}{RGB}255;219;187m│                                       │ {RGB}186;243;219m│                                         │
-[24;42H{xf}{bold}{RGB}255;219;187m│                                       │ {RGB}186;243;219m│                                         │
-[25;42H{xf}{bold}{RGB}255;219;187m╰───────────────────────────────────────╯ {RGB}186;243;219m╰─────────────────────────────────────────╯
-[08;43H{RGB}255;219;187m{bold}┤ {item.type} Main Attack - {player.main_name if player.main_name is not None else "Unnamed"} ├
-[08;85H{RGB}186;243;219m{bold}┤ ⚒️ Class Mastery ├
-[26;42H{RGB}173;216;225m╭───────────────────────────────────────╮ {RGB}255;203;204m╭─────────────────────────────────────────╮
-[27;42H{RGB}173;216;225m│                                       │ {RGB}255;203;204m│                                         │
-[28;42H{RGB}173;216;225m│                                       │ {RGB}255;203;204m│                                         │
-[29;42H{RGB}173;216;225m│                                       │ {RGB}255;203;204m│                                         │
-[30;42H{RGB}173;216;225m│                                       │ {RGB}255;203;204m│                                         │
-[31;42H{RGB}173;216;225m│                                       │ {RGB}255;203;204m│                                         │
-[32;42H{RGB}173;216;225m│                                       │ {RGB}255;203;204m│                                         │
-[33;42H{RGB}173;216;225m│                                       │ {RGB}255;203;204m│                                         │
-[34;42H{RGB}173;216;225m│                                       │ {RGB}255;203;204m│                                         │
-[35;42H{RGB}173;216;225m│                                       │ {RGB}255;203;204m│                                         │
-[26;43H{RGB}173;216;225m{bold}┤ 💥 Skill - {player.skill_name if player.skill_name is not None else "Unnamed"} ├
-[26;85H{RGB}255;203;204m{bold}┤ 🔥 Ultimate - {player.ult_name if player.ult_name is not None else "Unnamed"} ├
-[36;42H{RGB}173;216;225m╰───────────────────────────────────────╯ {RGB}255;203;204m╰─────────────────────────────────────────╯
-[36;3H{x7}╰────────────────────────────────────╯{reset}
-""").strip().replace("\n",""),end="",flush=True)
-
-
-    mastery = warrior.mastery(player)
-    boost, brace, counter = warrior.bonuses(mastery)
-    for row, col, move, details in (
-        (10, 44, "attack", ("Always ready", "+1 ultimate point")),
-        (28, 44, "skill", ("Ignores half of enemy defense", "Cooldown: two other moves", "+1 ultimate point")),
-        (28, 86, "ult", ("Spends 5 ultimate points",)),
-    ):
-        for offset, line in enumerate((f"Rank {warrior.rank(player, move)} · {warrior.power(player, move)}% damage", *details)):
-            print(f"\033[{row+offset};{col}H{xf}{line}{reset}", end="")
-    lines = [f"Mastery {mastery}/10 · Empower +{boost}%",
-             f"Ranks {player.skill_main}, {player.skill_skill}, {player.skill_ult} · Character Lv {player.level}",
-             "Average ranks and character level / 10.",
-             "Attacking earns 2 Resolve.",
-             "Switch moves for 1 more.",
-             "Taking a hit earns 1 per enemy turn.",
-             "At 8, arm Empower for your next move.",
-             f"Brace reduces the next hit by {brace}%." if brace else "Rank 5 unlocks Brace.",
-             f"Riposte counters for {counter}% damage." if counter else "Rank 9 unlocks Riposte."]
-    for row, line in enumerate(lines, 10):
-        print(f"\033[{row};86H{xf}{line}{reset}", end="")
-    draw_character_navigation(3)
-    wait_for_character_tab(3)
+    class_page()
 
 
 PORTRAIT = (
@@ -785,6 +700,11 @@ COLOR_SLIDER_SOUND_COOLDOWN = 0.065
 def draw_character_portrait(colors, *, inset=1, shine_progress=None, shine_from=None):
     from Scripts.functions import rgb, shine
 
+    told = notes()
+    if told is not None:
+        # The scene draws the hero itself.
+        told.update(hero=tuple(tuple(color) for color in colors), center=inset > 1)
+        return
     width = max(map(len, PORTRAIT))
     for row, (line, values) in enumerate(zip(PORTRAIT, colors), start=10):
         if shine_progress is None:
@@ -1393,7 +1313,8 @@ def latest_slider_drag(event, *, mouse):
     return event, None
 
 
-def character4():
+@backed(character_room, page=4)
+def personalization_screen():
     from Scripts.functions import animation_rate, bind, cls, menu_navigation_key, player, setting, sound
     from Scripts.Screens.terminal_frame import terminal_frame
 
@@ -1431,6 +1352,14 @@ def character4():
             octaves = value - 0.5
             pitch = 2 ** (octaves * 0.7 if octaves > 0 else octaves)
             sound(f"map_switch1 {pitch:.3f}")
+
+    def edit_with_mouse(*, click=False, dragging=None):
+        before = draft[stop], wheel
+        result = rgb_editor_mouse_input(
+            *pointer, draft, stop, channel, rgb_tab, wheel, click=click, drag_target=dragging)
+        _, next_stop, _, next_wheel, next_target = result
+        play_mouse_slider_step(before, (draft[next_stop], next_wheel), next_target)
+        return result
 
     def apply_color(choice, draft=None, *, by_mouse):
         nonlocal shine_started, shine_from
@@ -1484,9 +1413,7 @@ def character4():
                         event, pending_event = latest_slider_drag(event, mouse=getattr(setting, "mouse_controls", False))
                         pointer = character_pointer(event)
                     before = draft[stop], wheel
-                    _, stop, channel, wheel, drag_target = rgb_editor_mouse_input(
-                        *pointer, draft, stop, channel, rgb_tab, wheel, drag_target=drag_target)
-                    play_mouse_slider_step(before, (draft[stop], wheel), drag_target)
+                    _, stop, channel, wheel, drag_target = edit_with_mouse(dragging=drag_target)
                     if event["event"] == "up":
                         drag_target = None
                         redraw = True
@@ -1506,14 +1433,10 @@ def character4():
             click = mouse_event == "down"
             if draft is not None and pressed is None:
                 previous = (tuple(draft), stop, channel, wheel)
-                before = draft[stop], wheel
                 equip_click = pointer_in(pointer, RGB_ACTION_ROW, RGB_EQUIP_COL, RGB_EQUIP_WIDTH)
-                pressed, stop, channel, wheel, drag_target = rgb_editor_mouse_input(
-                    *pointer, draft, stop, channel, rgb_tab, wheel, click=click or equip_click)
+                pressed, stop, channel, wheel, drag_target = edit_with_mouse(click=click or equip_click)
                 current = (tuple(draft), stop, channel, wheel)
-                if isinstance(drag_target, int) or drag_target == "brightness":
-                    play_mouse_slider_step(before, (draft[stop], wheel), drag_target)
-                elif click and current != previous:
+                if drag_target != "brightness" and not isinstance(drag_target, int) and click and current != previous:
                     sound("map_switch2" if current > previous else "map_switch3")
             elif draft is None and click:
                 tile = color_tile_at(*pointer, choices, columns, width, stride, gradients)
@@ -1661,6 +1584,7 @@ def draw_lifetime_stats():
         character_text(34, 44, f"{x7}Battle XP includes rewards earned at the level cap.", 79)
 
 
+@backed(character_room, page=5)
 def character5():
     from Scripts.functions import cls
 

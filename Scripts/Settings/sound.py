@@ -1,5 +1,7 @@
 import random
 
+from Scripts.audio_controls import MUSIC
+
 
 HOUSE_MUSIC_TRACKS = {
     "Nightly": "night_3",
@@ -8,6 +10,7 @@ HOUSE_MUSIC_TRACKS = {
     "Home": "night_5",
     "Shores": "night_6",
     "Ebb": "night_7",
+    "Escape by Night": "escape_by_night",
 }
 
 
@@ -72,7 +75,7 @@ SETTINGS = [
         "step": 1,
         "display": "volume",
         "default": 10,
-        "description": "Controls button clicks, selection chimes, and UI feedback. Basically everything that isn't music or combat.",
+        "description": "Controls button clicks, selection chimes, and UI feedback. Basically everything that isn't combat.",
         "accepted": "Off / 10%-100%",
     },
     {
@@ -128,3 +131,9 @@ SETTINGS = [
         },
     },
 ]
+
+# Kept in the settings file, so they return as they were once the game has music again.
+MUSIC_SETTINGS = {item["attr"]: item["default"] for item in SETTINGS
+                  if item["attr"] in ("music", "mute_music_for_other_apps", "music_selection")}
+if not MUSIC:
+    SETTINGS = [item for item in SETTINGS if item["attr"] not in MUSIC_SETTINGS]

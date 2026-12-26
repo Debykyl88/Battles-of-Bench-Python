@@ -67,13 +67,15 @@ def run():
     initialize()
     from Scripts.functions import game, cls, cursor, reset
     from Scripts.Screens.setup import startup
+    from Scripts.Screens.game_output import game_output
 
-    cls()
-    cursor(False)
     game.goto = startup  # adjust to change your landing!
     try:
-        while True:
-            game.goto()
+        with game_output():
+            cls()
+            cursor(False)
+            while True:
+                game.goto()
     except (KeyboardInterrupt, EOFError):
         pass
     finally:

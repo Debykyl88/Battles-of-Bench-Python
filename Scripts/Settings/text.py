@@ -5,6 +5,7 @@ SIMPLE_DESCRIPTIONS = {
     "battle_difficulty": "Set how difficult battles are.",
     "battle_turn_delay": "How long to wait after you attack.",
     "victory_celebration": "Choose how much animation plays after a win.",
+    "battle_log": "Show what just happened. Off gives the battle more room.",
     "battle_short_action_log": "Show only short action results, without turn messages.",
     "player_health_display": "Show your health as a number, a bar, or both.",
     "battle_health_display": "Show enemy health as a number, a bar, or both.",
@@ -21,7 +22,7 @@ SIMPLE_DESCRIPTIONS = {
     "skill": "Choose the skill key.",
     "ult": "Choose the ultimate key.",
     "heal": "Choose the heal key.",
-    "forfeit": "Choose the key used to leave a battle.",
+    "forfeit": "Choose the key used to give up a battle, which counts as a defeat.",
 
     # Look & feel
     "animation_speed": "Choose animation speed from 0.5x to 2x. 1x is the usual speed.",
@@ -65,6 +66,10 @@ SIMPLE_DESCRIPTIONS = {
 
     # Save & data
     "browse_backups": "Manage saved copies and recover deleted profiles.",
+    "clear_screen_setup": "Show the window check at the next start.",
+    "clear_setup": "Show the welcome and begin a new save at the next start.",
+    "reset_daily": "Give back every daily charge at once.",
+    "reset_item_levels": "Put every item back to level 1 and refinement 1.",
     "reset_settings": "Put settings and keys back to their defaults.",
     "backup_count": "Set how many backups to keep. Lowering this can delete older ones.",
 
