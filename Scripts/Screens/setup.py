@@ -39,6 +39,8 @@ def screensetup():
         stage.show(scene.check_canvas(time.monotonic() - began if animated else 0.0, *size, simple=simple))
         pressed = key(timeout=.05 if animated else 1)
         if isinstance(pressed, str) and pressed.lower() == "y":
+            # A fresh download has no folder for this yet.
+            os.makedirs("General", exist_ok=True)
             with open("General/screensetup.txt", "w") as f:
                 f.write("okay")
             _cue("scene_ready")
