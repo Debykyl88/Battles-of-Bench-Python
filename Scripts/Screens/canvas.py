@@ -285,8 +285,11 @@ class Canvas:
                 if cell[1:] != style:
                     out.append(_restyle(style, cell[1:]) if style else _style(*cell[1:]))
                     style = cell[1:]
-                out.append(glyph)
                 wide = index + 1 < WIDTH and cells[index + 1][0] == ""
+                if wide and VARIATION in glyph:
+                    # Some terminals give it one cell, so the other could keep an old emoji.
+                    out.append(f"  \x1b[{number};{index + 1}H")
+                out.append(glyph)
                 # Terminals disagree about emoji advance, so pin the next cell.
                 cursor = 0 if wide or VARIATION in glyph else index + 2
         if out:

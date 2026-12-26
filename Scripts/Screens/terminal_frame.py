@@ -207,6 +207,9 @@ def compose_output(text, bounds=(1, 1, 36, 126)):
         if style != last_style:
             out.append('\x1b[0m' + style)
             last_style = style
+        if '\ufe0f' in char and cells.get((row, col + 1), ('x', ''))[0] == '':
+            # where it only gets one cell, the other could keep an old emoji.
+            out.append(f'  \x1b[{row};{col}H')
         out.append(char)
         width = cell_width(char) if len(char) == 1 else sum(cell_width(c) for c in char)
         last_row, last_col = row, col + width

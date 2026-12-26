@@ -46,9 +46,9 @@ version=4
 
 subversion=0
 
-subberversion=0
+subberversion=1
 
-VERSION_LABEL = f"Beta {version}.{subversion}"
+VERSION_LABEL = f"Beta {version}.{subversion}" + (f".{subberversion}" if subberversion else "")
 
 CHARACTER_MAX_LEVEL = 100
 
