@@ -8,7 +8,7 @@ BACK = {"north": "south", "south": "north", "east": "west", "west": "east"}
 # Every kind of room: its sign, its name and how many layouts it has.
 KINDS = {
     "start": ("⌂", "Way in", 1), "combat": ("⚔", "Combat", 3), "elite": ("✹", "Elite", 2), "boss": ("♛", "Boss", 1),
-    "event": ("?", "Occurrence", 1), "reward": ("★", "Reward", 3), "corrupted": ("◆", "Corrupted", 2), "respite": ("♥", "Respite", 2),
+    "event": ("?", "Event", 1), "reward": ("★", "Treasure", 3), "corrupted": ("◆", "Corrupted", 2), "respite": ("♥", "Camp", 2),
     "store": ("◈", "Store", 2), "crystals": ("✦", "Crystals", 1), "forge": ("▲", "Forge", 1), "well": ("○", "Wishing well", 1),
 }
 ALWAYS = ("combat", "combat", "combat", "event", "event", "respite")

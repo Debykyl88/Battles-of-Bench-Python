@@ -720,7 +720,7 @@ def chest(trip, visit, name):
     if notes or bit:
         words = "The chest bites you. Then it coughs politely, and opens." if bit else "The lid creaks. The other chest locks itself, a little offended."
         room = {**visit.room, "opened": index, "event": ""}
-        tell(room, "Reward", words, notes + ([warning] if warning else []), ink=scene.INKS["reward"], cue="scene_coins" if notes and "gold" in notes[0] else "cave_result")
+        tell(room, "Treasure", words, notes + ([warning] if warning else []), ink=scene.INKS["reward"], cue="scene_coins" if notes and "gold" in notes[0] else "cave_result")
 
 
 def whisper(trip, visit, name):
@@ -756,7 +756,7 @@ def respite(trip, visit, name):
         else:
             notes, words = [f"+{trip.rest(api.player)}% health"], "You sleep for a while. Something covers you with moss. It means well."
         warning = keep(trip)
-        tell(visit.room, "Respite", words, notes + ([warning] if warning else []), ink=scene.INKS["respite"], cue="duel_heal" if not picked else "cave_forge")
+        tell(visit.room, "Camp", words, notes + ([warning] if warning else []), ink=scene.INKS["respite"], cue="duel_heal" if not picked else "cave_forge")
         return
 
 

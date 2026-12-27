@@ -24,7 +24,7 @@ INKS = {"start": (206, 214, 224), "combat": (255, 158, 132), "elite": (255, 120,
         "corrupted": (222, 132, 255), "respite": (160, 236, 170), "store": (244, 196, 120), "crystals": (136, 224, 255), "forge": (255, 176, 104), "well": (140, 200, 240)}
 NAMES = {
     "start": ("The way in",), "combat": ("Mushroom hall", "Narrow bridge", "Flooded tunnel"), "elite": ("Bone gate", "Rubble throne"), "boss": ("The deep hall",),
-    "event": ("Occurrence",), "reward": ("Crystal nook", "Troll pantry", "Old mine cart"), "corrupted": ("Purple altar", "Cracked mirrors"),
+    "event": ("Event",), "reward": ("Crystal nook", "Troll pantry", "Old mine cart"), "corrupted": ("Purple altar", "Cracked mirrors"),
     "respite": ("Under the roots", "Warm spring"), "store": ("The mole's cart", "The mole's carpet"), "crystals": ("Crystal ring",), "forge": ("Troll forge",), "well": ("Wishing well",),
 }
 # Where each door is: its middle, and where the hero stops in front of it.
