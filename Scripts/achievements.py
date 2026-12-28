@@ -97,7 +97,7 @@ ACHIEVEMENTS = (
     Achievement("cave_1", "▼", "Daylight Again", "Bring a trip home from the Troll Caves", 1, _feat("cave_trips"), gold=1500, potions=2),
     Achievement("cave_deep", "▼", "Off the Map", "Reach floor 10 of the Troll Caves", 10, _feat("cave_deepest"), gold=8000, dust=250),
     Achievement("cave_bosses", "♛", "They Take Turns", "Defeat all seven bosses of the Troll Caves", 7, _kinds("boss:", CAVE_BOSSES), gold=8000, dust=250),
-    Achievement("cave_events", "?", "Seen It All", "Live through all 20 Occurrences", 20, _kinds("event:", CAVE_EVENTS), gold=5000, dust=150),
+    Achievement("cave_events", "?", "Seen It All", "Live through all 20 Events", 20, _kinds("event:", CAVE_EVENTS), gold=5000, dust=150),
     Achievement("cave_deals", "☾", "Fine Print", "Bring a trip home with three corrupted deals", 3, _feat("cave_deals"), gold=4000, dust=150),
     Achievement("cave_third", "★", "Third Time Lucky", "Raise a buff to level III", 1, _feat("cave_third"), gold=1500, potions=1),
     Achievement("cave_fused", "✹", "Do Not Try This at Home", "Fuse two buffs", 1, _kinds("fused:", FUSED), gold=3000, dust=80),

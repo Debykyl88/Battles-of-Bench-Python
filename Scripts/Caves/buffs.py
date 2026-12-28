@@ -252,7 +252,7 @@ class Deal:
 
 DEALS = {deal.key: deal for deal in (
     Deal("glass", "Glass Heart", "All damage +60%.", "Maximum health −15%."),
-    Deal("norest", "No Rest", "All damage +50%.", "Respites heal only half as much."),
+    Deal("norest", "No Rest", "All damage +50%.", "Camps heal only half as much."),
     Deal("hungry", "Hungry Purse", "Find twice as much gold.", "Every hit you take loses 2% of it."),
     Deal("throat", "Dry Throat", "Start every fight with a full ultimate.", "Potions no longer work."),
     Deal("heavy", "Heavy Crown", "Take two buffs after every fight.", "All foes have 25% more health."),

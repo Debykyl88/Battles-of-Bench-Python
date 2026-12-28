@@ -14,7 +14,7 @@ GOOD = {
 }
 MEAN = {
     "huge": "Foes have 25% more health.", "angry": "Foes hit 15% harder.", "swift": "Foes act 10% faster.", "thirst": "Potions heal only half.",
-    "sleepless": "Respites heal only half.", "stony": "Foes have 10% more defense.", "odd": "Every foe has a trait.", "dear": "Stores cost twice as much.",
+    "sleepless": "Camps heal only half.", "stony": "Foes have 10% more defense.", "odd": "Every foe has a trait.", "dear": "Stores cost twice as much.",
     "thin": "Maximum health −15%.", "signs": "Somebody has painted over all signs.",
 }
 
