@@ -300,7 +300,7 @@ def work(trip, notice=""):
                 trip.again()
                 _cue("ruins_door", 1.2)
                 change(machine.start)
-            elif event == "h" and hinted is None:
+            elif event == "h" and hinted is None and not machine.solved(state):
                 hinted, free = trip.hint(api.player, machine)
                 chosen = hinted // 2 if kind == "rings" else hinted
                 notice = keep(trip) or ("“Perhaps this one,” says your pocket. That one was free." if free else "")
