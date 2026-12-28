@@ -15,7 +15,7 @@ UPGRADES = {upgrade.key: upgrade for upgrade in (
     Upgrade("potion", "✚", "Deeper Pocket", "Start every trip with one more potion.", 3),
     Upgrade("store", "◈", "Friend of the Mole", "Everything in Stores costs 20% less.", 4),
     Upgrade("reroll", "↺", "Second Look", "Once per trip, turn over three new buff cards.", 4),
-    Upgrade("respite", "♥", "Softer Moss", "Respites heal 50% instead of 35%.", 5),
+    Upgrade("respite", "♥", "Softer Moss", "Camps heal 50% instead of 35%.", 5),
     Upgrade("buff", "★", "Early Start", "Choose a buff before the first room.", 5),
     Upgrade("choice", "✦", "Fourth Card", "Choose from four buffs instead of three.", 8),
 )}

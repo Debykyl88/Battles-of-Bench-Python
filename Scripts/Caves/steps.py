@@ -3,7 +3,7 @@
 STEPS = (
     "Foes have 20% more health.",
     "Elites have two traits.",
-    "Respites and stairs heal a third less.",
+    "Camps and stairs heal a third less.",
     "Stores cost 30% more.",
     "Bosses change at 65% health instead of 50%.",
     "Foes hit 8% harder.",
